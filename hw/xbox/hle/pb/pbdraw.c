@@ -342,6 +342,10 @@ static bool software_skin_object_texgen(void)
     return false;
 }
 
+/* Forward declaration: software_skin_vertices uses the same draw-arena wrapper
+ * whose implementation is kept with the arena helpers below. */
+static uint32_t arena(uint32_t len, uint8_t **ptr);
+
 /* Apply model-view and inverse-model-view blends to copied vertex arrays.
  * The original object-space position is retained in private input v13 when
  * object-space texgen needs it. Returns false without mutating the draw when
