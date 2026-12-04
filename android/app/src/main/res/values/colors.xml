@@ -1,0 +1,6 @@
+<resources>
+  <!-- Xbx16's neon cyan accent for framework widgets: in-game dialogs, check boxes,
+       spinners and the clock's pickers. -->
+  <color name="hakux_green">#FF00BFD8</color>
+  <color name="hakux_green_dark">#FF4DEBFF</color>
+</resources>
