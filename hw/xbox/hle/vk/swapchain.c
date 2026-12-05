@@ -516,17 +516,35 @@ static bool make_swapchain(uint32_t w, uint32_t h)
 {
     VkSurfaceCapabilitiesKHR caps;
     VkBool32 ok = VK_FALSE;
-    vkGetPhysicalDeviceSurfaceSupportKHR(g_hvk.phys, g_hvk.qfam, g_ps.surf, &ok);
-    if (!ok || vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g_hvk.phys, g_ps.surf, &caps) != VK_SUCCESS) {
+    VkResult sr = vkGetPhysicalDeviceSurfaceSupportKHR(g_hvk.phys, g_hvk.qfam, g_ps.surf, &ok);
+    if (sr != VK_SUCCESS || !ok ||
+        vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g_hvk.phys, g_ps.surf, &caps) != VK_SUCCESS) {
         hle_log("hakuX-hle-back", "present: the window's surface can't be presented to");
         return false;
     }
-    VkSurfaceFormatKHR fmts[32];
-    uint32_t nf = 32;
-    vkGetPhysicalDeviceSurfaceFormatsKHR(g_hvk.phys, g_ps.surf, &nf, fmts);
+    if (!(caps.supportedUsageFlags & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)) {
+        hle_log("hakuX-hle-back", "present: the surface does not support color-attachment images");
+        return false;
+    }
+    uint32_t nf = 0;
+    VkResult fr = vkGetPhysicalDeviceSurfaceFormatsKHR(g_hvk.phys, g_ps.surf, &nf, NULL);
+    if (fr != VK_SUCCESS || !nf) {
+        hle_log("hakuX-hle-back", "present: surface format count failed: %d (%u formats)", fr, nf);
+        return false;
+    }
+    g_autofree VkSurfaceFormatKHR *fmts = g_new(VkSurfaceFormatKHR, nf);
+    fr = vkGetPhysicalDeviceSurfaceFormatsKHR(g_hvk.phys, g_ps.surf, &nf, fmts);
+    if (fr != VK_SUCCESS || !nf) {
+        hle_log("hakuX-hle-back", "present: surface format enumeration failed: %d (%u formats)", fr, nf);
+        return false;
+    }
     /* plain 8-bit UNORM: the frame's values go out as they are (an sRGB
-     * format would encode them again) */
-    VkSurfaceFormatKHR fmt = nf ? fmts[0] : (VkSurfaceFormatKHR){ VK_FORMAT_R8G8B8A8_UNORM, 0 };
+     * format would encode them again). VK_FORMAT_UNDEFINED means the surface
+     * accepts an application-selected format. */
+    VkSurfaceFormatKHR fmt = fmts[0];
+    if (nf == 1 && fmt.format == VK_FORMAT_UNDEFINED) {
+        fmt.format = VK_FORMAT_R8G8B8A8_UNORM;
+    }
     for (int pass = 0; pass < 2; pass++) {
         const VkFormat want = pass ? VK_FORMAT_B8G8R8A8_UNORM : VK_FORMAT_R8G8B8A8_UNORM;
         for (uint32_t i = 0; i < nf; i++) {
@@ -573,9 +591,21 @@ static bool make_swapchain(uint32_t w, uint32_t h)
     if (hle_quirk(HLE_QUIRK_SWAP_W32) && (w & ~31u) >= MAX(caps.minImageExtent.width, 32u)) {
         w &= ~31u;                      /* older PowerVR drivers (quirks.h) */
     }
-    VkCompositeAlphaFlagBitsKHR ca = (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)
-                                         ? VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR
-                                         : VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
+    static const VkCompositeAlphaFlagBitsKHR k_alpha[] = {
+        VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR,
+        VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR, VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR,
+    };
+    VkCompositeAlphaFlagBitsKHR ca = 0;
+    for (unsigned i = 0; i < G_N_ELEMENTS(k_alpha); i++) {
+        if (caps.supportedCompositeAlpha & k_alpha[i]) {
+            ca = k_alpha[i];
+            break;
+        }
+    }
+    if (!ca) {
+        hle_log("hakuX-hle-back", "present: surface exposes no supported composite-alpha mode");
+        return false;
+    }
     VkSwapchainKHR old = g_ps.sc;
     if (old) {
         idle();
@@ -589,16 +619,22 @@ static bool make_swapchain(uint32_t w, uint32_t h)
         .presentMode = VK_PRESENT_MODE_FIFO_KHR, .clipped = VK_TRUE, .oldSwapchain = old };
     VkSwapchainKHR sc = VK_NULL_HANDLE;
     VkResult r = T.vkCreateSwapchainKHR(g_hvk.dev, &ci, NULL, &sc);
+    if (r != VK_SUCCESS || !sc) {
+        if (sc) {
+            T.vkDestroySwapchainKHR(g_hvk.dev, sc, NULL);
+        }
+        /* Keep the old swapchain and its images intact when creation fails.
+         * A successful create retires the old swapchain; a failed one does not
+         * justify throwing away the last usable presentation path. */
+        g_ps.stale = true;
+        hle_log("hakuX-hle-back", "present: vkCreateSwapchainKHR %ux%u: %d", w, h, r);
+        return false;
+    }
     drop_images();
     if (old) {
         T.vkDestroySwapchainKHR(g_hvk.dev, old, NULL);
     }
     g_ps.sc = sc;
-    if (r != VK_SUCCESS) {
-        g_ps.sc = VK_NULL_HANDLE;
-        hle_log("hakuX-hle-back", "present: vkCreateSwapchainKHR %ux%u: %d", w, h, r);
-        return false;
-    }
     uint32_t ni = 0;
     VkResult ri = T.vkGetSwapchainImagesKHR(g_hvk.dev, sc, &ni, NULL);
     VkImage *imgs = ri == VK_SUCCESS && ni ? g_new0(VkImage, ni) : NULL;
@@ -610,6 +646,7 @@ static bool make_swapchain(uint32_t w, uint32_t h)
         g_free(imgs);
         T.vkDestroySwapchainKHR(g_hvk.dev, sc, NULL);
         g_ps.sc = VK_NULL_HANDLE;
+        g_ps.stale = true;
         return false;
     }
     g_ps.img = imgs;
@@ -641,21 +678,39 @@ static bool make_swapchain(uint32_t w, uint32_t h)
             return false;
         }
     }
-    g_ps.ext = (VkExtent2D){ w, h };
-    g_ps.stale = false;
-    if (fmt.format != g_ps.pipe_fmt) {
+    if (fmt.format != g_ps.pipe_fmt || !g_ps.pipe[P_BILINEAR]) {
+        VkPipeline next[P_FXAA] = { VK_NULL_HANDLE };
+        for (unsigned i = 0; i < P_FXAA; i++) {
+            next[i] = pipeline(g_ps.fs[i], fmt.format);
+        }
+        if (!next[P_BILINEAR]) {
+            for (unsigned i = 0; i < P_FXAA; i++) {
+                if (next[i]) {
+                    T.vkDestroyPipeline(g_hvk.dev, next[i], NULL);
+                }
+            }
+            drop_images();
+            T.vkDestroySwapchainKHR(g_hvk.dev, sc, NULL);
+            g_ps.sc = VK_NULL_HANDLE;
+            g_ps.stale = true;
+            hle_log("hakuX-hle-back", "present: required bilinear pipeline creation failed for format %d",
+                    fmt.format);
+            return false;
+        }
         for (unsigned i = 0; i < P_FXAA; i++) {
             if (g_ps.pipe[i]) {
                 T.vkDestroyPipeline(g_hvk.dev, g_ps.pipe[i], NULL);
             }
-            g_ps.pipe[i] = pipeline(g_ps.fs[i], fmt.format);
+            g_ps.pipe[i] = next[i];
         }
         g_ps.pipe_fmt = fmt.format;
     }
+    g_ps.ext = (VkExtent2D){ w, h };
+    g_ps.stale = false;
     g_ps.fmt = fmt.format;
     hle_log("hakuX-hle-back", "present: swapchain %ux%u (the window %ux%u, turned %u degrees), %u images, "
             "format %d", w, h, g_ps.wsize.width, g_ps.wsize.height, turn * 90, ni, fmt.format);
-    return g_ps.pipe[P_BILINEAR] != VK_NULL_HANDLE;
+    return true;
 }
 
 /* ---- each refresh ---- */
