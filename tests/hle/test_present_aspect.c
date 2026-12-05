@@ -1,11 +1,10 @@
 #include "native/app/present_aspect.h"
 #include "hle_test.h"
 
-#include <math.h>
-
 static void check_aspect(float actual, float expected)
 {
-    HT_CHECK(fabsf(actual - expected) < 0.001f);
+    const float difference = actual - expected;
+    HT_CHECK(difference > -0.001f && difference < 0.001f);
 }
 
 static void test_sd_ntsc_non_widescreen_uses_four_three(void)
