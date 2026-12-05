@@ -527,11 +527,10 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     if (requestedRate == appliedSurfaceFrameRateHz) return
 
     runCatching {
-      val compatibility = if (requestedRate == 0) {
-        Surface.FRAME_RATE_COMPATIBILITY_DEFAULT
-      } else {
-        Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE
-      }
+      // This is a game surface, not fixed-rate video. DEFAULT lets
+      // SurfaceFlinger choose the best cadence for the panel without
+      // forcing video-style pull-down when the Xbox mode is 50/60 Hz.
+      val compatibility = Surface.FRAME_RATE_COMPATIBILITY_DEFAULT
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         surface.setFrameRate(
           requestedRate.toFloat(),
