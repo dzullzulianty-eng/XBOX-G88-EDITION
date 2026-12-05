@@ -98,8 +98,16 @@ fun SettingsScreen(
   var consoleTiming by remember { mutableStateOf(prefs.consoleTiming) }
   var showFps by remember { mutableStateOf(prefs.showFps) }
   var showHitches by remember { mutableStateOf(prefs.showHitches) }
-  var forceLowLoad by remember { mutableStateOf(prefs.forceLowLoadForAllGames) }
-  var halfScaleEco by remember { mutableStateOf(prefs.halfScaleEcoForAllGames) }
+  var performanceProfile by remember {
+    mutableStateOf(
+      when {
+        prefs.halfScaleEcoForAllGames -> PERFORMANCE_ECO
+        prefs.forceLowLoadForAllGames -> PERFORMANCE_LOW_LOAD
+        else -> PERFORMANCE_STANDARD
+      }
+    )
+  }
+  var performanceProfileDialog by remember { mutableStateOf(false) }
   var adaptiveThermal by remember { mutableStateOf(prefs.adaptiveThermalManagementEnabled) }
   var adaptiveFramePacing by remember { mutableStateOf(prefs.adaptiveFramePacingEnabled) }
   var scale by remember { mutableFloatStateOf(prefs.renderScale) }
@@ -334,44 +342,16 @@ fun SettingsScreen(
       if (adaptiveThermal && !diagnostics.sustainedPerformanceSupported) {
         Hint(stringResource(R.string.settings_thermal_manager_unsupported))
       }
-      ActionItem(
-        title = stringResource(R.string.settings_low_load_title),
-        summary = stringResource(R.string.settings_low_load_desc),
-        icon = Icons.Filled.Add,
-      ) {
-        // Conservative global settings for weaker GPUs: no supersampling or
-        // uncapped presentation. Per-game overrides are intentionally kept.
-        uncapped = false
-        prefs.uncapped = false
-        scale = 1.0f
-        prefs.renderScale = 1.0f
-        fxaa = false
-        prefs.fxaa = false
-        upscale = NativeCoreActivity.UPSCALE_BILINEAR
-        prefs.upscaleFilter = NativeCoreActivity.UPSCALE_BILINEAR
-        forceLowLoad = true
-        prefs.forceLowLoadForAllGames = true
-        snackbar.notify(scope, context.getString(R.string.settings_low_load_applied))
-      }
-      SwitchItem(
-        title = stringResource(R.string.settings_force_low_load),
-        summary = stringResource(R.string.settings_force_low_load_desc) + " " +
-          stringResource(R.string.settings_applies_next_start),
-        checked = forceLowLoad,
-        onChange = { forceLowLoad = it; prefs.forceLowLoadForAllGames = it },
+      ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_performance_profile)) },
+        supportingContent = {
+          Text(
+            stringResource(performanceProfileLabel(performanceProfile)) + ". " +
+              stringResource(R.string.settings_performance_profile_desc)
+          )
+        },
+        modifier = Modifier.clickable { performanceProfileDialog = true },
       )
-      if (forceLowLoad) {
-        Hint(stringResource(R.string.settings_force_low_load_active))
-      }
-      SwitchItem(
-        title = stringResource(R.string.settings_half_scale_eco),
-        summary = stringResource(R.string.settings_half_scale_eco_desc),
-        checked = halfScaleEco,
-        onChange = { halfScaleEco = it; prefs.halfScaleEcoForAllGames = it },
-      )
-      if (halfScaleEco) {
-        Hint(stringResource(R.string.settings_half_scale_eco_active))
-      }
       if (GpuDriverHelper.isMali()) {
         Hint(stringResource(R.string.settings_mali_driver_hint))
       }
@@ -592,6 +572,26 @@ fun SettingsScreen(
       onDismiss = { scaleDialog = false },
     )
   }
+  if (performanceProfileDialog) {
+    ChoiceDialog(
+      title = stringResource(R.string.settings_performance_profile),
+      options = listOf(
+        PERFORMANCE_STANDARD to stringResource(R.string.settings_performance_standard),
+        PERFORMANCE_LOW_LOAD to stringResource(R.string.settings_performance_low_load),
+        PERFORMANCE_ECO to stringResource(R.string.settings_performance_eco),
+      ),
+      current = performanceProfile,
+      onPick = { value ->
+        performanceProfile = value
+        // Keep the persisted preference keys so existing installs and RunSettings
+        // retain their values, but never enable both global caps at once.
+        prefs.forceLowLoadForAllGames = value == PERFORMANCE_LOW_LOAD
+        prefs.halfScaleEcoForAllGames = value == PERFORMANCE_ECO
+        performanceProfileDialog = false
+      },
+      onDismiss = { performanceProfileDialog = false },
+    )
+  }
   if (themeDialog) {
     ChoiceDialog(
       title = stringResource(R.string.settings_theme),
@@ -615,6 +615,17 @@ fun SettingsScreen(
       onDismiss = { removing = null },
     )
   }
+}
+
+/** One selector replaces the overlapping global low-load and half-scale Eco switches. */
+private const val PERFORMANCE_STANDARD = "standard"
+private const val PERFORMANCE_LOW_LOAD = "low_load"
+private const val PERFORMANCE_ECO = "eco"
+
+private fun performanceProfileLabel(value: String) = when (value) {
+  PERFORMANCE_LOW_LOAD -> R.string.settings_performance_low_load
+  PERFORMANCE_ECO -> R.string.settings_performance_eco
+  else -> R.string.settings_performance_standard
 }
 
 /** The app's themes: the phone's, light, dark. */
