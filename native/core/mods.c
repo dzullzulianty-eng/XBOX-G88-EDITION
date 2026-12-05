@@ -521,6 +521,31 @@ static char *field(char **s)
     return f;
 }
 
+/* Count only the XBE patch lines belonging to the FPS mod that requested
+ * the higher vblank rate. Unrelated compatibility mods must not suppress a
+ * valid FPS mod, and failed lines must never accelerate the title. */
+#define MAX_MOD_PATCH_STATS 64
+typedef struct NcModPatchStats {
+    char id[128];
+    unsigned enabled, applied;
+} NcModPatchStats;
+
+static NcModPatchStats *mod_patch_stats(NcModPatchStats stats[MAX_MOD_PATCH_STATS],
+                                        unsigned *count, const char *id, bool create)
+{
+    for (unsigned i = 0; i < *count; i++) {
+        if (!strcmp(stats[i].id, id)) {
+            return &stats[i];
+        }
+    }
+    if (!create || !id[0] || *count >= MAX_MOD_PATCH_STATS) {
+        return NULL;
+    }
+    NcModPatchStats *entry = &stats[(*count)++];
+    snprintf(entry->id, sizeof(entry->id), "%s", id);
+    return entry;
+}
+
 void nc_mods_install(NcDisc *disc)
 {
     if (!g_manifest[0]) {
@@ -534,24 +559,30 @@ void nc_mods_install(NcDisc *disc)
     char line[1024];
     unsigned files = 0, bad = 0, lines = 0;
     unsigned enabled_patch_lines = 0, applied_patch_lines = 0;
+    NcModPatchStats patch_stats[MAX_MOD_PATCH_STATS] = {0};
+    unsigned patch_stats_count = 0;
     bool sealed = false, have_cheat = false;
     while (fgets(line, sizeof(line), fp)) {
         line[strcspn(line, "\r\n")] = 0;
         char *s = line;
         const char *kind = field(&s);
         if (!strcmp(kind, "refresh")) {
-            const unsigned hz = (unsigned)atoi(s);
-            const unsigned multiplier =
-                nc_mod_refresh_multiplier(hz, enabled_patch_lines, applied_patch_lines);
+            const unsigned hz = (unsigned)atoi(field(&s));
+            const char *mod_id = field(&s);
+            NcModPatchStats *stats = mod_patch_stats(patch_stats, &patch_stats_count, mod_id, false);
+            const unsigned enabled = stats ? stats->enabled : enabled_patch_lines;
+            const unsigned applied = stats ? stats->applied : applied_patch_lines;
+            const unsigned multiplier = nc_mod_refresh_multiplier(hz, enabled, applied);
             nc_dev_nv2a_vblank_multiply(multiplier);
             if (hz > 60 && multiplier == 1) {
                 nc_log("hakuX-native-mods",
-                       "requested %u Hz withheld: only %u of %u enabled patch lines installed; keeping 60 Hz",
-                       hz, applied_patch_lines, enabled_patch_lines);
+                       "requested %u Hz for %s withheld: only %u of %u patch lines installed; keeping 60 Hz",
+                       hz, mod_id[0] ? mod_id : "legacy manifest", applied, enabled);
             } else if (multiplier == 1 && hz != 60) {
                 nc_log("hakuX-native-mods", "unsupported refresh %u Hz; keeping 60 Hz", hz);
             } else {
-                nc_log("hakuX-native-mods", "vblank at %u Hz for a 60 Hz mode", multiplier * 60);
+                nc_log("hakuX-native-mods", "vblank at %u Hz for mod %s", multiplier * 60,
+                       mod_id[0] ? mod_id : "legacy manifest");
             }
             continue;
         }
@@ -573,8 +604,15 @@ void nc_mods_install(NcDisc *disc)
             const char *xbe = field(&s), *mod = field(&s);
             if (enabled) {
                 enabled_patch_lines++;
+                NcModPatchStats *stats = mod_patch_stats(patch_stats, &patch_stats_count, mod, true);
+                if (stats) {
+                    stats->enabled++;
+                }
                 if (patch(disc, xbe, mod, s, true)) {
                     applied_patch_lines++;
+                    if (stats) {
+                        stats->applied++;
+                    }
                 }
             } else {
                 (void)patch(disc, xbe, mod, s, false);
