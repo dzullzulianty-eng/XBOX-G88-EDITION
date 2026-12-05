@@ -477,8 +477,12 @@ static void idle(void)
 static void drop_images(void)
 {
     for (uint32_t i = 0; i < g_ps.nimg; i++) {
-        T.vkDestroyImageView(g_hvk.dev, g_ps.view[i], NULL);
-        T.vkDestroySemaphore(g_hvk.dev, g_ps.drawn[i], NULL);
+        if (g_ps.view && g_ps.view[i]) {
+            T.vkDestroyImageView(g_hvk.dev, g_ps.view[i], NULL);
+        }
+        if (g_ps.drawn && g_ps.drawn[i]) {
+            T.vkDestroySemaphore(g_hvk.dev, g_ps.drawn[i], NULL);
+        }
     }
     g_free(g_ps.img);
     g_free(g_ps.view);
@@ -611,16 +615,32 @@ static bool make_swapchain(uint32_t w, uint32_t h)
     g_ps.img = imgs;
     g_ps.view = g_new0(VkImageView, ni);
     g_ps.drawn = g_new0(VkSemaphore, ni);
+    g_ps.nimg = ni; /* include partially-created entries in failure cleanup */
     for (uint32_t i = 0; i < ni; i++) {
         VkImageViewCreateInfo vci = {
             .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = g_ps.img[i],
             .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = fmt.format,
             .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
-        T.vkCreateImageView(g_hvk.dev, &vci, NULL, &g_ps.view[i]);
+        VkResult vr = T.vkCreateImageView(g_hvk.dev, &vci, NULL, &g_ps.view[i]);
+        if (vr != VK_SUCCESS) {
+            hle_log("hakuX-hle-back", "present: image view %u/%u creation failed: %d", i, ni, vr);
+            drop_images();
+            T.vkDestroySwapchainKHR(g_hvk.dev, sc, NULL);
+            g_ps.sc = VK_NULL_HANDLE;
+            g_ps.stale = true;
+            return false;
+        }
         const VkSemaphoreCreateInfo sci = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
-        T.vkCreateSemaphore(g_hvk.dev, &sci, NULL, &g_ps.drawn[i]);
+        vr = T.vkCreateSemaphore(g_hvk.dev, &sci, NULL, &g_ps.drawn[i]);
+        if (vr != VK_SUCCESS) {
+            hle_log("hakuX-hle-back", "present: image semaphore %u/%u creation failed: %d", i, ni, vr);
+            drop_images();
+            T.vkDestroySwapchainKHR(g_hvk.dev, sc, NULL);
+            g_ps.sc = VK_NULL_HANDLE;
+            g_ps.stale = true;
+            return false;
+        }
     }
-    g_ps.nimg = ni;
     g_ps.ext = (VkExtent2D){ w, h };
     g_ps.stale = false;
     if (fmt.format != g_ps.pipe_fmt) {
