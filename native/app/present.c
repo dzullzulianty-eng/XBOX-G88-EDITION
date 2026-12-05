@@ -8,6 +8,7 @@
  * (nc_present_set_fxaa, nc_present_set_upscale).
  */
 #include "native/app/app.h"
+#include "native/app/present_aspect.h"
 #include "native/dev/dev.h"
 #include "hw/xbox/hle/vk/display.h"
 #include "hw/xbox/hle/vk/swapchain.h"
@@ -157,11 +158,10 @@ static void place(uint32_t fw, uint32_t fh, uint32_t ww, uint32_t wh, float *sx,
         fa = wa;
         break;
     default:
-        /* A standard-definition frame (640x480, 720x480: under 16:10) from a
-         * console set to widescreen is anamorphic 16:9. */
-        if (g_widescreen && fa < 1.6f) {
-            fa = 16.0f / 9.0f;
-        }
+        /* Xbox SD modes can use non-square pixels: a 720x480 (3:2) or
+         * 720x576 (5:4) framebuffer is still a 4:3 picture unless widescreen
+         * is enabled. The helper also recognizes scaled render targets. */
+        fa = nc_present_auto_aspect(fw, fh, g_widescreen);
         break;
     }
     *sx = *sy = 1.0f;
