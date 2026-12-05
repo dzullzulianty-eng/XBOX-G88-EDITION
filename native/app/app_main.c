@@ -598,24 +598,8 @@ EXPORT int SDL_main(int argc, char *argv[])
         if (!strncmp(argv[i], "vkdriver=", 9)) {
             nc_vk_driver_load(argv[i] + 9);
         }
-        /* HLE GPU options from the Android per-game settings. Apply these
-         * before the title starts and before the Vulkan draw path is initialized. */
-        if (!strncmp(argv[i], "lazytex=", 8)) {
-            setenv("HAKUX_HLE_LAZY_TEX_CACHE", atoi(argv[i] + 8) ? "1" : "0", 1);
-            nc_log("hakuX-app", "lazy texture caching %s", atoi(argv[i] + 8) ? "enabled" : "disabled");
-        }
-        if (!strncmp(argv[i], "softskin=", 9)) {
-            setenv("HAKUX_HLE_SOFTWARE_SKINNING", atoi(argv[i] + 9) ? "1" : "0", 1);
-            nc_log("hakuX-app", "CPU software skinning %s", atoi(argv[i] + 9) ? "enabled" : "disabled");
-        }
-        if (!strncmp(argv[i], "nocull=", 7) && atoi(argv[i] + 7)) {
-            char flags[32];
-            const char *current = getenv("HAKUX_HLE_DBGFLAGS");
-            unsigned long value = current ? strtoul(current, NULL, 0) : 0;
-            snprintf(flags, sizeof(flags), "%lu", value | 32ul);
-            setenv("HAKUX_HLE_DBGFLAGS", flags, 1);
-            nc_log("hakuX-app", "triangle face culling disabled (debug flag 32)");
-        }
+        /* All HLE graphics compatibility options are parsed by nc_option()
+         * and applied together by nc_options_apply() below. */
     }
     nc_options_apply(&opt);
     nc_present_set_widescreen(opt.video >= 0 && (opt.video & NC_VIDEO_WIDESCREEN));
