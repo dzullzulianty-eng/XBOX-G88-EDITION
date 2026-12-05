@@ -358,7 +358,7 @@
   <string name="settings_thermal_warning_toast">Android mendeteksi suhu perangkat tinggi. Resolusi Vulkan tidak akan berubah saat bermain; jeda permainan dan dinginkan ponsel bila tetap panas.</string>
   <string name="settings_title">Pengaturan</string>
   <string name="settings_uncap">Kecepatan bingkai tanpa batas</string>
-  <string name="settings_uncap_desc">Tampilkan setiap bingkai langsung tanpa menunggu sinkronisasi layar.</string>
+  <string name="settings_uncap_desc">Eksperimental. Dalam mode push-buffer, vblank dan waktu Xbox tetap dikunci agar animasi atau gameplay tidak berjalan lebih cepat. Frame pacing host yang benar-benar bebas tanpa mempercepat waktu game belum tersedia.</string>
   <string name="settings_update_check">Periksa pembaruan</string>
   <string name="settings_update_check_desc">Xbx16 %1$s. Cari rilis lebih baru di GitHub; pemeriksaan juga dilakukan setiap kali aplikasi dibuka.</string>
   <string name="settings_update_checking">Memeriksa…</string>
