@@ -381,6 +381,9 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private var activityPaused = false
   private var menuDialogs = 0
   private var nativePaused: Boolean? = null
+  /** The root menu dialog, used to reject duplicate Back/Guide/touch callbacks. */
+  private var gameMenuDialog: AlertDialog? = null
+  private val menuOpenGate = MenuOpenGate()
 
   private fun syncPause() {
     val want = activityPaused || menuDialogs > 0
@@ -931,10 +934,10 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   }
 
   /**
-   * All the controls while no physical gamepad is attached; with one, none,
-   * not even the jewel (the swipe up and back open the menu). The menu shows
-   * or hides them whatever is attached, for the rest of the session; hidden
-   * without a gamepad, the jewel stays.
+   * On-screen controls are shown when no physical gamepad is attached. With a
+   * gamepad, the controls (including the jewel) are hidden by default; Android
+   * Back and the controller Guide key remain explicit ways to open the menu.
+   * The menu can show/hide controls for the rest of the session.
    */
   private fun updateControllerVisibility() {
     val hasPad = hasGamepad()
@@ -959,12 +962,13 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private var editorBar: View? = null
 
   /**
-   * The jewel, the swipe up and the back key: edit, show or hide the controls,
-   * or leave the game. The game stops while it is open; Resume, a tap outside
-   * it or back closes it and the game goes on (showMenuDialog).
+   * Open the menu only from an explicit menu jewel, Android Back, or an
+   * unbound controller Guide event. Duplicate input routes are ignored while
+   * the dialog is visible and briefly debounced after a dismissal.
    */
   private fun showMenu() {
     if (editorBar != null) return
+    if (!menuOpenGate.tryOpen(SystemClock.uptimeMillis(), gameMenuDialog?.isShowing == true)) return
     val shown = controlsShown ?: !hasGamepad()
     /* savestates: push-buffer mode only (native/state) */
     val states = nativeStatesAvailable()
@@ -985,7 +989,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
     val exit = if (launchedExternally) R.string.overlay_menu_exit_frontend else R.string.overlay_menu_exit
     items += getString(exit) to ::exitGame
-    showMenuDialog(
+    gameMenuDialog = showMenuDialog(
       AlertDialog.Builder(this)
         .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
         .setNegativeButton(R.string.overlay_menu_resume, null)
@@ -1215,7 +1219,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     updateControllerVisibility()
   }
 
-  /* Back opens the menu instead of leaving the game; while editing, it cancels the edit. */
+  /* An explicit Back request opens the menu instead of leaving the game; in the editor it cancels. */
   private fun onBack() {
     if (editorBar != null) {
       onScreenController?.reloadLayout()
@@ -1229,13 +1233,10 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   override fun onBackPressed() = onBack()
 
   /*
-   * The system's back (the navigation button, the back swipe, a keyboard's
-   * key, a handheld's Back key: the RP5's is its built-in controller's) arrives
-   * as KEYCODE_BACK before any callback: SDL took it, and its native side's
-   * manualBackButton called Activity.onBackPressed past ours, closing the game.
-   * It opens the menu here first. A controller's back key its mapping binds
-   * stays the game's (the Xbox Back button of a controller whose select sends
-   * it: Controllers.defaults).
+   * The system Back key is routed here before SDL can close the activity.
+   * A physical controller Back key remains a game input when its profile maps
+   * it to the Xbox Back button (Controllers.defaults). Controller Guide is a
+   * separate explicit menu shortcut.
    */
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
     if (event.keyCode == KeyEvent.KEYCODE_BACK && router?.bindsKey(event) != true) {

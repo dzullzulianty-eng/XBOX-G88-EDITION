@@ -62,7 +62,7 @@ class OnScreenController @JvmOverloads constructor(
     fun onStickReleased(stick: Stick)
   }
 
-  /** The jewel was tapped, or the swipe up from the lower screen. */
+  /** The visible menu jewel was explicitly tapped. */
   var onMenuButtonTapped: (() -> Unit)? = null
   /** Editing: the selected control changed (null: none). */
   var onSelectionChanged: ((ControlId?) -> Unit)? = null
@@ -112,17 +112,6 @@ class OnScreenController @JvmOverloads constructor(
   private fun off(s: ControlSpec) = !s.visible || (minimal && (s.id != ControlId.MENU || jewelHidden))
 
   private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-  private val swipeUp = SwipeUpGestureRecognizer(
-    minDistancePx = { max(height * 0.14f, touchSlop * 8f) },
-    touchSlopPx = { touchSlop },
-    canStartAt = { x, y -> y >= height * 0.35f && hit(x, y) == null },
-    onTriggered = {
-      releaseAll()
-      onMenuButtonTapped?.invoke()
-      invalidate()
-    },
-  )
-
   // ---------------------------------------------------------------- editing
   /** Editing the layout instead of playing: touches move and size the controls. */
   var editing = false
@@ -392,9 +381,6 @@ class OnScreenController @JvmOverloads constructor(
   // ---------------------------------------------------------------- playing
 
   private fun playTouch(event: MotionEvent) {
-    if (swipeUp.onTouchEvent(event)) {
-      return
-    }
     val index = event.actionIndex
     val pointer = event.getPointerId(index)
     when (event.actionMasked) {
@@ -503,7 +489,6 @@ class OnScreenController @JvmOverloads constructor(
   }
 
   private fun releaseAll() {
-    swipeUp.reset()
     menuPressed = false
     menuPointer = -1
     for (i in 0..1) {
