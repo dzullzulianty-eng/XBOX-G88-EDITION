@@ -286,7 +286,8 @@ static bool canon(const char *in, char *out, size_t cap)
     /* Fold components. */
     char *parts[64];
     int n = 0;
-    for (char *tok = strtok(tmp, "\\"); tok; tok = strtok(NULL, "\\")) {
+    char *save = NULL;
+    for (char *tok = strtok_r(tmp, "\\", &save); tok; tok = strtok_r(NULL, "\\", &save)) {
         if (!strcmp(tok, ".")) {
             continue;
         }

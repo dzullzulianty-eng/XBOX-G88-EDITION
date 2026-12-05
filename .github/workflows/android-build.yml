@@ -3,6 +3,18 @@ name: Xbx16 Android ARM64 Build
 on:
   workflow_dispatch:
   push:
+    branches: [main, "audit/**"]
+    paths:
+      - "android/**"
+      - "native/**"
+      - "external/fex"
+      - "hw/xbox/hle/**"
+      - "tests/hle/**"
+      - "tools/native/**"
+      - ".github/workflows/android-build.yml"
+      - "mods/**"
+      - "tools/mods/**"
+  pull_request:
     branches: [main]
     paths:
       - "android/**"

@@ -69,8 +69,9 @@ typedef struct HleVkSurf {
     uint64_t zr_gen;            /* zread targets: the source's wgen converted */
     uint32_t zr_src;
     uint8_t zr_map[4];
-    /* asynchronous pipeline builds (vk/draw.c target_note): the last swap a
-     * draw targeted it and the one before (swap count + 1, 0: never) */
+    /* Optional async draw-skip heuristic (vk/draw.c target_note): the last
+     * two swaps that targeted it; skipping is disabled unless explicitly
+     * opted into because a first-use draw may not be replayed by the guest. */
     uint64_t drawn_cur, drawn_prev;
 } HleVkSurf;
 

@@ -7,6 +7,8 @@
 #include "hw/xbox/hle/hle.h"
 #include "hw/xbox/hle/hitch.h"
 #include "hw/xbox/hle/vk/display.h"
+
+#include <pthread.h>
 #include "hw/xbox/hle/vk/back_int.h"
 
 #define T (g_hvk.t)
@@ -420,11 +422,20 @@ void hle_disp_release(int slot)
 
 HleDispStats hle_disp_stats(void)
 {
-    return g_disp.st;
+    HleDispStats stats = {0};
+    if (!hle_atomic_load_acquire(&g_disp.inited)) {
+        return stats;
+    }
+    hle_mutex_lock(&g_disp.lock);
+    stats = g_disp.st;
+    hle_mutex_unlock(&g_disp.lock);
+    return stats;
 }
 
-/* The ramp, written by the render thread alone and read by the consumer: a
- * sequence count, odd while a ramp is being written. */
+/* The ramp is written by the render thread and read by the window's presenter.
+ * Keep the snapshot under a small mutex: a sequence counter alone does not
+ * make concurrent non-atomic array copies data-race-free in C. */
+static pthread_mutex_t g_gamma_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct {
     uint8_t rgb[3][256];
     bool identity;
@@ -444,15 +455,17 @@ bool hle_disp_gamma_consumer(void)
 
 void hle_disp_set_gamma(const uint8_t rgb[3][256], bool identity)
 {
+    pthread_mutex_lock(&g_gamma_lock);
     if (identity && g_gamma.identity) {
+        pthread_mutex_unlock(&g_gamma_lock);
         return;
     }
-    hle_atomic_set(&g_gamma.seq, g_gamma.seq + 1);
-    hle_smp_wmb();
+    const uint32_t seq = hle_atomic_read(&g_gamma.seq);
+    hle_atomic_set(&g_gamma.seq, seq + 1); /* odd while the ramp is changing */
     memcpy(g_gamma.rgb, rgb, sizeof(g_gamma.rgb));
     g_gamma.identity = identity;
-    hle_smp_wmb();
-    hle_atomic_set(&g_gamma.seq, g_gamma.seq + 1);
+    hle_atomic_set(&g_gamma.seq, seq + 2); /* even: a complete snapshot is available */
+    pthread_mutex_unlock(&g_gamma_lock);
 }
 
 uint32_t hle_disp_gamma_seq(void)
@@ -481,16 +494,15 @@ bool hle_disp_front(uint32_t *gen, uint32_t *swap_id)
 
 bool hle_disp_gamma(uint8_t rgb[3][256], bool *identity, uint32_t *gen)
 {
-    const uint32_t s0 = hle_atomic_load_acquire(&g_gamma.seq);
-    if ((s0 & 1) || s0 == *gen) {
+    pthread_mutex_lock(&g_gamma_lock);
+    const uint32_t seq = hle_atomic_load_acquire(&g_gamma.seq);
+    if ((seq & 1) || seq == *gen) {
+        pthread_mutex_unlock(&g_gamma_lock);
         return false;                   /* being written, or unchanged */
     }
     memcpy(rgb, g_gamma.rgb, sizeof(g_gamma.rgb));
     *identity = g_gamma.identity;
-    hle_smp_rmb();
-    if (hle_atomic_read(&g_gamma.seq) != s0) {
-        return false;                   /* rewritten meanwhile: next time */
-    }
-    *gen = s0;
+    *gen = seq;
+    pthread_mutex_unlock(&g_gamma_lock);
     return true;
 }

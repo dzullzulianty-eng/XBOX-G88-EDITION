@@ -1964,9 +1964,35 @@ static bool target_redrawn(const HleVkSurf *s)
     return s && s->drawn_prev && f - s->drawn_prev <= SKIP_FRAMES;
 }
 
-/* A new key's pipeline: built here; with asynchronous builds on, from the
- * caches at once, or else by the workers while the draw is skipped
- * (*pending) when its target is redrawn. */
+/* Skipping a draw while its pipeline is compiled can lose one-shot effects
+ * (and even scene geometry) when the same draw is not submitted again. Keep
+ * that performance trade-off opt-in; the default is to compile on first use
+ * so every guest draw is represented in the command stream. */
+static bool async_skip_draws(void)
+{
+    static int enabled = -1;
+    if (enabled < 0) {
+        const char *env = getenv("HAKUX_HLE_ASYNCPIPE_SKIPDRAWS");
+        if (env && *env) {
+            enabled = atoi(env) != 0;
+        }
+#ifdef __ANDROID__
+        else {
+            char value[PROP_VALUE_MAX] = "";
+            enabled = hle_prop_get("debug.hakux.asyncpipe.skipdraw", value) > 0 &&
+                      value[0] == '1';
+        }
+#else
+        else {
+            enabled = 0;
+        }
+#endif
+    }
+    return enabled != 0;
+}
+
+/* A new key's pipeline: built here; a cold first-use draw is only skipped
+ * when the explicitly enabled experimental async-skip policy allows it. */
 static VkPipeline pipeline_new(const PipeKey *k, uint64_t h, const HleVkSurf *target,
                                bool *pending)
 {
@@ -1986,7 +2012,8 @@ static VkPipeline pipeline_new(const PipeKey *k, uint64_t h, const HleVkSurf *ta
     if (hle_pipe_async() && !hle_back_capture_armed()) {
         r = pipeline_build(k, tok, nslots, true, &p);       /* the caches only */
         if (r == HLE_PB_COMPILE) {
-            if (target_redrawn(target) && hle_pipe_queue(h, k, k->vsh, tok, nslots)) {
+            if (async_skip_draws() && target_redrawn(target) &&
+                hle_pipe_queue(h, k, k->vsh, tok, nslots)) {
                 pipe_add(h, VK_NULL_HANDLE, PIPE_PENDING);
                 g_dr.async_queued++;
                 *pending = true;
