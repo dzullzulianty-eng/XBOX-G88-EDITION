@@ -13,6 +13,7 @@
 #include "hw/xbox/hle/vk/display.h"
 #include "hw/xbox/hle/vk/swapchain.h"
 
+#include <pthread.h>
 #include <string.h>
 #include <sys/system_properties.h>
 #include "hw/xbox/hle/prop.h"
@@ -28,6 +29,8 @@ static bool g_shown;
 /* Frame rate from the HLE GPU's presented frames. */
 static uint64_t g_win_presented, g_win_start_ns, g_last_present_ns, g_seen_presented;
 static float g_fps, g_avg_ms, g_last_ms;
+/* The presenter thread publishes these values; the Android UI reads them via JNI. */
+static pthread_mutex_t g_stats_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /* debug.hakux.present, for comparisons on the device (read every 64
  * refreshes): "fxaa" / "nofxaa", "sgsr" / "bilinear" (the upscaling),
@@ -98,7 +101,9 @@ static void count_frames(void)
     }
     if (presented > g_seen_presented) {
         if (g_last_present_ns) {
+            pthread_mutex_lock(&g_stats_lock);
             g_last_ms = (float)(now - g_last_present_ns) / 1e6f / (float)(presented - g_seen_presented);
+            pthread_mutex_unlock(&g_stats_lock);
         }
         g_last_present_ns = now;
         g_seen_presented = presented;
@@ -106,8 +111,10 @@ static void count_frames(void)
     if (now - g_win_start_ns >= 500000000ull) {
         const uint64_t n = presented - g_win_presented;
         const float ms = (float)(now - g_win_start_ns) / 1e6f;
+        pthread_mutex_lock(&g_stats_lock);
         g_fps = (float)n * 1000.0f / ms;
         g_avg_ms = n ? ms / (float)n : 0.0f;
+        pthread_mutex_unlock(&g_stats_lock);
         g_win_start_ns = now;
         g_win_presented = presented;
     }
@@ -115,9 +122,11 @@ static void count_frames(void)
 
 void nc_present_stats(float *fps, float *avg_ms, float *last_ms)
 {
+    pthread_mutex_lock(&g_stats_lock);
     *fps = g_fps;
     *avg_ms = g_avg_ms;
     *last_ms = g_last_ms;
+    pthread_mutex_unlock(&g_stats_lock);
 }
 
 bool nc_present_shown(void)
