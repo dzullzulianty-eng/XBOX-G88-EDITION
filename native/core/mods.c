@@ -570,8 +570,8 @@ void nc_mods_install(NcDisc *disc)
             const unsigned hz = (unsigned)atoi(field(&s));
             const char *mod_id = field(&s);
             NcModPatchStats *stats = mod_patch_stats(patch_stats, &patch_stats_count, mod_id, false);
-            const unsigned enabled = stats ? stats->enabled : enabled_patch_lines;
-            const unsigned applied = stats ? stats->applied : applied_patch_lines;
+            const unsigned enabled = mod_id[0] ? (stats ? stats->enabled : 0) : enabled_patch_lines;
+            const unsigned applied = mod_id[0] ? (stats ? stats->applied : 0) : applied_patch_lines;
             const unsigned multiplier = nc_mod_refresh_multiplier(hz, enabled, applied);
             nc_dev_nv2a_vblank_multiply(multiplier);
             if (hz > 60 && multiplier == 1) {
