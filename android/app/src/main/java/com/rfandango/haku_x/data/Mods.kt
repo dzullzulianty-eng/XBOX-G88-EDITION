@@ -241,7 +241,9 @@ object ModRun {
       val kind = if (mod in on) "patch" else "patchoff"
       for ((xbe, line) in mod.patches) lines += "$kind\t$xbe\t${mod.id}\t$line"
     }
-    on.maxOfOrNull { it.refresh }?.takeIf { it > 0 }?.let { lines += "refresh\t$it" }
+    on.filter { it.refresh > 0 }.maxByOrNull { it.refresh }?.let {
+      lines += "refresh\t${it.refresh}\t${it.id}"
+    }
     for (c in game.cheats) {
       lines += "cheat\t${if (choices.cheat(c.name)) 1 else 0}\t${if (c.once) 1 else 0}\t${c.name}"
       for (l in c.code) lines += "code\t$l"
