@@ -3,7 +3,7 @@ name: Xbx16 Android ARM64 Build
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, fix/ninja-gaiden-2004-game-frame-pacing]
     paths:
       - "android/**"
       - "native/**"
