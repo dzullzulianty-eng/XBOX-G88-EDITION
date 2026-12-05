@@ -995,8 +995,38 @@ void hle_draw_cmd_tex(const HleCmdTex *c, VkCommandBuffer cb)
     if (!g_dr.ready || (c->faces != 1 && c->faces != 6)) {
         return;
     }
+    const uint32_t cd = c->faces == 1 && c->d > 1 ? c->d : 1;
+    const HleFmtInfo *upload_fi = hle_fmt_info(c->xfmt);
+    const bool compressed = upload_fi && (upload_fi->flags & HLE_FI_DXT);
+    const uint32_t block_width = compressed ? 4u : 1u;
+    const uint32_t block_height = compressed ? 4u : 1u;
+    const uint32_t block_bytes = !upload_fi || (!compressed && (upload_fi->bpp % 8)) ? 0u :
+                                 compressed ? upload_fi->bpp * 2u : upload_fi->bpp / 8u;
+    uint64_t expected_bytes = 0;
+    const VkPhysicalDeviceLimits *limits = &g_hvk.props.limits;
+    const uint32_t max_dimension = cd > 1 ? limits->maxImageDimension3D :
+                                   c->faces == 6 ? limits->maxImageDimensionCube :
+                                                   limits->maxImageDimension2D;
+    if (!c->w || !c->h || !c->d || !c->levels || c->levels > 16 ||
+        (c->faces == 6 && c->d != 1) || !max_dimension ||
+        c->w > max_dimension || c->h > max_dimension ||
+        (cd > 1 && cd > limits->maxImageDimension3D) ||
+        c->faces > limits->maxImageArrayLayers ||
+        !nc_texture_upload_size(c->w, c->h, cd, c->levels, c->faces, block_width,
+                                block_height, block_bytes, &expected_bytes) ||
+        expected_bytes != c->arena_len || !g_harena.map || !g_harena.buf ||
+        c->arena_off > g_harena.alloc.size ||
+        c->arena_len > g_harena.alloc.size - c->arena_off) {
+        static unsigned s_bad_upload;
+        if (s_bad_upload++ < 8) {
+            hle_log("hakuX-hle-back", "texture %u: rejected unsafe upload layout "
+                    "(%ux%ux%u, %u levels, %u faces, %u/%u arena bytes)",
+                    c->id, c->w, c->h, cd, c->levels, c->faces, c->arena_len,
+                    c->arena_off <= g_harena.alloc.size ? g_harena.alloc.size - c->arena_off : 0);
+        }
+        return;
+    }
     HleVkTex *t = tex_find(c->id);
-    uint32_t cd = c->faces == 1 && c->d > 1 ? c->d : 1;
     if (t && (t->xfmt != c->xfmt || t->w != c->w || t->h != c->h || t->levels != c->levels ||
               t->faces != c->faces || t->d != cd)) {
         tex_free(t);
@@ -1036,9 +1066,7 @@ void hle_draw_cmd_tex(const HleCmdTex *c, VkCommandBuffer cb)
     }
     const bool lazy_cache = lazy_texture_cache_enabled();
     uint64_t payload_hash = 0;
-    if (lazy_cache && g_harena.map && c->arena_len &&
-        c->arena_off <= g_harena.alloc.size &&
-        c->arena_len <= g_harena.alloc.size - c->arena_off) {
+    if (lazy_cache) {
         payload_hash = nc_texture_content_hash(g_harena.map + c->arena_off, c->arena_len);
         if (nc_texture_cache_hit(true, t->content_valid, t->content_len, t->content_hash,
                                   c->arena_len, payload_hash)) {
@@ -1086,9 +1114,7 @@ void hle_draw_cmd_tex(const HleCmdTex *c, VkCommandBuffer cb)
     b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     b.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     T.vkCmdPipelineBarrier2(cb, &di);
-    if (lazy_cache && g_harena.map && c->arena_len &&
-        c->arena_off <= g_harena.alloc.size &&
-        c->arena_len <= g_harena.alloc.size - c->arena_off) {
+    if (lazy_cache) {
         t->content_hash = payload_hash;
         t->content_len = c->arena_len;
         t->content_valid = true;
@@ -3902,6 +3928,11 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
     uint32_t cull = s->rs[RS_CULLMODE], ff = s->rs[RS_FRONTFACE];
     if (dbgf & 32) {
         cull = 0;                       /* debug: culling off */
+        static bool cull_logged;
+        if (!cull_logged) {
+            cull_logged = true;
+            hle_log("hakuX-hle-back", "Disable Culling active: Vulkan rasterization uses VK_CULL_MODE_NONE");
+        }
     }
     const uint32_t cullv = cull == 0 ? VK_CULL_MODE_NONE :
                            cull == ff ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_BACK_BIT;

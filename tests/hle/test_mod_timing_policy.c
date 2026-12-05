@@ -26,10 +26,19 @@ static void test_unsupported_refresh_rates_fall_back_to_60hz(void)
     HT_CHECK(nc_mod_refresh_multiplier(300, 4, 4) == 1);
 }
 
+static void test_unscoped_fps_mod_never_accelerates_guest_timing(void)
+{
+    HT_CHECK(nc_mod_refresh_multiplier_scoped(120, false, 1, 1) == 1);
+    HT_CHECK(nc_mod_refresh_multiplier_scoped(240, false, 8, 8) == 1);
+    HT_CHECK(nc_mod_refresh_multiplier_scoped(120, true, 1, 1) == 2);
+    HT_CHECK(nc_mod_refresh_multiplier_scoped(120, true, 1, 0) == 1);
+}
+
 int main(void)
 {
     HT_RUN(test_standard_refresh_never_multiplies);
     HT_RUN(test_high_refresh_requires_every_enabled_patch);
     HT_RUN(test_unsupported_refresh_rates_fall_back_to_60hz);
+    HT_RUN(test_unscoped_fps_mod_never_accelerates_guest_timing);
     HT_DONE();
 }

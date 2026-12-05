@@ -8,6 +8,8 @@
 #ifndef NATIVE_CORE_MOD_TIMING_POLICY_H
 #define NATIVE_CORE_MOD_TIMING_POLICY_H
 
+#include <stdbool.h>
+
 static inline unsigned nc_mod_refresh_multiplier(unsigned requested_hz,
                                                    unsigned enabled_patch_lines,
                                                    unsigned applied_patch_lines)
@@ -23,6 +25,16 @@ static inline unsigned nc_mod_refresh_multiplier(unsigned requested_hz,
         return 1;
     }
     return requested_hz / 60;
+}
+
+/* An unscoped legacy refresh record cannot prove which FPS patch installed.
+ * Fail closed rather than allowing unrelated patches to accelerate a title. */
+static inline unsigned nc_mod_refresh_multiplier_scoped(unsigned requested_hz, bool has_owner,
+                                                          unsigned enabled_patch_lines,
+                                                          unsigned applied_patch_lines)
+{
+    return has_owner ? nc_mod_refresh_multiplier(requested_hz, enabled_patch_lines,
+                                                  applied_patch_lines) : 1;
 }
 
 #endif

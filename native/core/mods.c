@@ -572,12 +572,19 @@ void nc_mods_install(NcDisc *disc)
             NcModPatchStats *stats = mod_patch_stats(patch_stats, &patch_stats_count, mod_id, false);
             const unsigned enabled = mod_id[0] ? (stats ? stats->enabled : 0) : enabled_patch_lines;
             const unsigned applied = mod_id[0] ? (stats ? stats->applied : 0) : applied_patch_lines;
-            const unsigned multiplier = nc_mod_refresh_multiplier(hz, enabled, applied);
+            const unsigned multiplier = nc_mod_refresh_multiplier_scoped(hz, mod_id[0] != 0,
+                                                                           enabled, applied);
             nc_dev_nv2a_vblank_multiply(multiplier);
             if (hz > 60 && multiplier == 1) {
-                nc_log("hakuX-native-mods",
-                       "requested %u Hz for %s withheld: only %u of %u patch lines installed; keeping 60 Hz",
-                       hz, mod_id[0] ? mod_id : "legacy manifest", applied, enabled);
+                if (!mod_id[0]) {
+                    nc_log("hakuX-native-mods",
+                           "requested %u Hz withheld: refresh record has no owning mod id; keeping 60 Hz",
+                           hz);
+                } else {
+                    nc_log("hakuX-native-mods",
+                           "requested %u Hz for %s withheld: only %u of %u patch lines installed; keeping 60 Hz",
+                           hz, mod_id, applied, enabled);
+                }
             } else if (multiplier == 1 && hz != 60) {
                 nc_log("hakuX-native-mods", "unsupported refresh %u Hz; keeping 60 Hz", hz);
             } else {

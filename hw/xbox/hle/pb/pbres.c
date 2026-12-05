@@ -3,6 +3,7 @@
  */
 #include "hw/xbox/hle/base.h"
 #include "hw/xbox/hle/hle.h"
+#include "native/hle/texture_cache.h"
 #include "hw/xbox/hle/hitch.h"
 #include "hw/xbox/hle/prop.h"
 #include "hw/xbox/hle/front/fe.h"
@@ -210,7 +211,11 @@ static bool yuv_define(uint32_t id, const uint32_t h5[5], const HleResDesc *d)
         return false;
     }
     uint8_t *dst;
-    uint32_t total = d->w * d->h * 4;
+    uint64_t total_bytes = 0;
+    if (!nc_texture_upload_size(d->w, d->h, 1, 1, 1, 1, 1, 4, &total_bytes)) {
+        return false;
+    }
+    const uint32_t total = (uint32_t)total_bytes;
     uint32_t off = arena_alloc(total, 16, &dst);
     if (off == HLE_ARENA_FULL) {
         return false;
@@ -307,14 +312,27 @@ static bool tex_define(uint32_t id, const uint32_t h5[5], const HleResDesc *dp,
                      x4444 ? (d.fmt == HLE_XFMT_LIN_A4R4G4B4 ? HLE_XFMT_LIN_A8R8G8B8
                                                             : HLE_XFMT_A8R8G8B8) : d.fmt;
     const HleFmtInfo *ofi = hle_fmt_info(oxfmt);
-    uint32_t faces = d.kind == HLE_RK_CUBE ? 6 : 1, levels = MAX(ri.levels, 1u), total = 0;
-    uint32_t depth = vol ? MAX(d.d, 1u) : 1;
-    for (uint32_t l = 0; l < levels; l++) {
-        uint32_t row;
-        total += level_bytes(ofi, MAX(d.w >> l, 1u), MAX(d.h >> l, 1u), &row) *
-                 MAX(depth >> l, 1u);
+    if (!ofi || (!(ofi->flags & HLE_FI_DXT) && (ofi->bpp % 8))) {
+        return false;
     }
-    total *= faces;
+    const uint32_t faces = d.kind == HLE_RK_CUBE ? 6 : 1;
+    const uint32_t levels = MAX(ri.levels, 1u);
+    const uint32_t depth = vol ? MAX(d.d, 1u) : 1;
+    const bool compressed = (ofi->flags & HLE_FI_DXT) != 0;
+    const uint32_t block_width = compressed ? 4u : 1u;
+    const uint32_t block_height = compressed ? 4u : 1u;
+    const uint32_t block_bytes = compressed ? ofi->bpp * 2u : ofi->bpp / 8u;
+    uint64_t total_bytes = 0;
+    if (!nc_texture_upload_size(d.w, d.h, depth, levels, faces, block_width, block_height,
+                                block_bytes, &total_bytes)) {
+        static unsigned s_bad_layout;
+        if (s_bad_layout++ < 8) {
+            hle_log("hakuX-hle-front", "texture %u: invalid/oversized upload layout %ux%ux%u, "
+                    "%u levels, %u faces", id, d.w, d.h, depth, levels, faces);
+        }
+        return false;
+    }
+    const uint32_t total = (uint32_t)total_bytes;
     uint8_t *dst;
     uint32_t off = arena_alloc(total, 16, &dst);
     if (off == HLE_ARENA_FULL) {
