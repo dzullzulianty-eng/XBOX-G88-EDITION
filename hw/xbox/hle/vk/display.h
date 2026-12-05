@@ -40,7 +40,9 @@ void hle_disp_release(int slot);
 uint8_t *hle_disp_read_front(uint32_t *w, uint32_t *h);
 
 typedef struct HleDispStats {
-    uint64_t written, presented, dropped, write_waits;
+    uint64_t written;
+    uint64_t presented; /* guest front-buffer promotions, not host swapchain presents */
+    uint64_t dropped, write_waits;
 } HleDispStats;
 HleDispStats hle_disp_stats(void);
 

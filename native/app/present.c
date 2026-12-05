@@ -9,6 +9,7 @@
  */
 #include "native/app/app.h"
 #include "native/app/present_aspect.h"
+#include "native/app/present_stats.h"
 #include "native/dev/dev.h"
 #include "hw/xbox/hle/vk/display.h"
 #include "hw/xbox/hle/vk/swapchain.h"
@@ -26,10 +27,8 @@ static int g_upscale = NC_UPSCALE_BILINEAR;
 static bool g_profile_lock;
 static bool g_shown;
 
-/* Frame rate from the HLE GPU's presented frames. */
-static uint64_t g_win_presented, g_win_start_ns, g_last_present_ns, g_seen_presented;
-static float g_fps, g_avg_ms, g_last_ms;
-/* The presenter thread publishes these values; the Android UI reads them via JNI. */
+/* The presenter thread updates these; the Android UI reads them via JNI. */
+static NcPresentStatsState g_stats;
 static pthread_mutex_t g_stats_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /* debug.hakux.present, for comparisons on the device (read every 64
@@ -93,39 +92,19 @@ static uint64_t now_ns(void)
 static void count_frames(void)
 {
     const uint64_t now = now_ns();
-    const uint64_t presented = hle_disp_stats().presented;
-    if (!g_win_start_ns) {
-        g_win_start_ns = now;
-        g_win_presented = g_seen_presented = presented;
-        return;
-    }
-    if (presented > g_seen_presented) {
-        if (g_last_present_ns) {
-            pthread_mutex_lock(&g_stats_lock);
-            g_last_ms = (float)(now - g_last_present_ns) / 1e6f / (float)(presented - g_seen_presented);
-            pthread_mutex_unlock(&g_stats_lock);
-        }
-        g_last_present_ns = now;
-        g_seen_presented = presented;
-    }
-    if (now - g_win_start_ns >= 500000000ull) {
-        const uint64_t n = presented - g_win_presented;
-        const float ms = (float)(now - g_win_start_ns) / 1e6f;
-        pthread_mutex_lock(&g_stats_lock);
-        g_fps = (float)n * 1000.0f / ms;
-        g_avg_ms = n ? ms / (float)n : 0.0f;
-        pthread_mutex_unlock(&g_stats_lock);
-        g_win_start_ns = now;
-        g_win_presented = presented;
-    }
+    /* This is the host swapchain count, not the guest's NV2A front-buffer count. */
+    const uint64_t presented = hle_present_frame_count();
+    pthread_mutex_lock(&g_stats_lock);
+    nc_present_stats_update(&g_stats, now, presented);
+    pthread_mutex_unlock(&g_stats_lock);
 }
 
 void nc_present_stats(float *fps, float *avg_ms, float *last_ms)
 {
     pthread_mutex_lock(&g_stats_lock);
-    *fps = g_fps;
-    *avg_ms = g_avg_ms;
-    *last_ms = g_last_ms;
+    *fps = g_stats.fps;
+    *avg_ms = g_stats.avg_ms;
+    *last_ms = g_stats.last_ms;
     pthread_mutex_unlock(&g_stats_lock);
 }
 

@@ -101,6 +101,7 @@ static struct {
      * key (hle_present_unchanged) */
     bool shown;
     uint64_t shown_key;
+    uint64_t presented_frames;  /* successful vkQueuePresentKHR calls, window thread only */
 } g_ps;
 
 /* ---- shaders ---- */
@@ -657,6 +658,12 @@ static void lose_window(void)
     drop_window();
 }
 
+uint64_t hle_present_frame_count(void)
+{
+    /* Called by native/app/present.c on this same window/presenter thread. */
+    return g_ps.presented_frames;
+}
+
 bool hle_present_unchanged(struct ANativeWindow *win, uint64_t key)
 {
     if (!g_ps.shown || !win || win != g_ps.win || g_ps.stale || !g_ps.sc || key != g_ps.shown_key ||
@@ -1033,6 +1040,7 @@ void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, u
     if (pr == VK_SUCCESS || pr == VK_SUBOPTIMAL_KHR) {
         g_ps.shown = true;
         g_ps.shown_key = key;
+        g_ps.presented_frames++;
     }
     if (pr == VK_ERROR_OUT_OF_DATE_KHR || (pr == VK_SUBOPTIMAL_KHR && g_ps.follows)) {
         g_ps.stale = true;

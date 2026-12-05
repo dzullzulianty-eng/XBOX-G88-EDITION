@@ -21,6 +21,9 @@ enum { HLE_UPSCALE_BILINEAR, HLE_UPSCALE_SGSR };
  * submitted and presented each frame four times. */
 bool hle_present_unchanged(struct ANativeWindow *win, uint64_t key);
 
+/* Successful vkQueuePresentKHR calls, sampled on the window/presenter thread. */
+uint64_t hle_present_frame_count(void);
+
 /* Each display refresh, on the window's thread, these three in order.
  * begin: an image of win's swapchain (made or remade as the window comes,
  * goes or changes size), waiting for one: the panel's pace. *w, *h: the
