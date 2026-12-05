@@ -724,29 +724,23 @@ static bool uncapped(void)
     return on;
 }
 
-#define EARLY_GAP_NS 1000000ull     /* uncapped: early vblanks at most this often */
-#define EARLY_POLL_NS 250000ull
-
-/* Uncapped push-buffer mode: the title's own D3D flips in its vblank
- * handler (and with a presentation interval of n, every n vblanks), so
- * while PGRAPH waits in FLIP_STALL (the buffer it would draw next is still
- * the one shown: the flip counters' read equals write) an early vblank
- * comes once the last one was handled; the frame rate then follows
- * rendering, as IMMEDIATE swaps do in D3D mode. Titles that count vblanks run fast, as frame-locked ones do
- * there. Returns when the vblank is due: next, or earlier. */
+/* Guest vblank is part of Xbox time, not a presentation hint. Advancing it
+ * early whenever a push-buffer title waits for FLIP_STALL also advances every
+ * title subsystem that counts vblanks (animation, movement, timers and frame
+ * loops). This made some games run faster when the app's "uncapped" setting
+ * was enabled. Keep guest vblank at the selected console/mod cadence until a
+ * separate host-present path can unlock frames without changing guest time.
+ */
 static uint64_t wait_vblank(uint64_t next, uint64_t last)
 {
+    (void)last;
     if (g_pbmode && uncapped()) {
-        for (uint64_t t = now_ns(); t < next; t = now_ns()) {
-            if (t - last >= EARLY_GAP_NS && hle_pb_flip_waiting() &&
-                !(ld(NV_PCRTC_INTR_0) & PCRTC_VBLANK)) {
-                return t;
-            }
-            const uint64_t until = next < t + EARLY_POLL_NS ? next : t + EARLY_POLL_NS;
-            const struct timespec ts = {(time_t)(until / 1000000000ull), (long)(until % 1000000000ull)};
-            clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL);
+        static bool warned;
+        if (!warned) {
+            warned = true;
+            nc_log("hakuX-native-nv2a",
+                   "uncapped presentation requested: keeping guest vblank locked to avoid accelerating title logic");
         }
-        return next;
     }
     const struct timespec ts = {(time_t)(next / 1000000000ull), (long)(next % 1000000000ull)};
     while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL) != 0) {
