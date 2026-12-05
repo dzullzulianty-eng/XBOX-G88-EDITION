@@ -13,7 +13,6 @@ import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewConfiguration
 import androidx.annotation.RequiresApi
 import com.rfandango.haku_x.overlay.ControlId
 import com.rfandango.haku_x.overlay.ControlKind
@@ -99,7 +98,7 @@ class OnScreenController @JvmOverloads constructor(
       }
     }
 
-  /** Minimal, not even the jewel (a gamepad is attached): the swipe up and back open the menu. */
+  /** Minimal, not even the jewel (a gamepad is attached): Android Back and controller Guide open the menu. */
   var jewelHidden = false
     set(value) {
       if (field != value) {
@@ -111,7 +110,6 @@ class OnScreenController @JvmOverloads constructor(
   /** Not drawn and not touchable while playing. */
   private fun off(s: ControlSpec) = !s.visible || (minimal && (s.id != ControlId.MENU || jewelHidden))
 
-  private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
   // ---------------------------------------------------------------- editing
   /** Editing the layout instead of playing: touches move and size the controls. */
   var editing = false
