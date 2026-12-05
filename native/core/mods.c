@@ -2,6 +2,7 @@
  * hakuX native core — mods and cheats (mods.h).
  */
 #include "native/core/mods.h"
+#include "native/core/mod_timing_policy.h"
 
 #include "native/core/cheats.h"
 #include "native/core/memscan.h"
@@ -219,8 +220,8 @@ void nc_mods_host_patch(const char *host, uint64_t off, void *buf, size_t len)
 }
 
 /* A patch line of a [$u\...] section, parsed (patch); none without an update. */
-static void patch_update(NcDisc *disc, const char *xbe, const char *mod, uint32_t va, const uint8_t *old,
-                         unsigned nold, const uint8_t *neu, unsigned nnew, bool on)
+static bool patch_update(NcDisc *disc, const char *xbe, const char *mod, uint32_t va, const uint8_t *old,
+                          unsigned nold, const uint8_t *neu, unsigned nnew, bool on)
 {
     char host[320];
     HleXbeInfo x;
@@ -228,28 +229,42 @@ static void patch_update(NcDisc *disc, const char *xbe, const char *mod, uint32_
     uint8_t cur[256];
     if (!update_host(disc, xbe, host, sizeof(host))) {
         nc_log("hakuX-native-mods", "%s: [%s] %08x: no title update installed", mod, xbe, va);
-    } else if (!host_xbe_info(host, &x)) {
-        nc_log("hakuX-native-mods", "%s: [%s] isn't an XBE", mod, xbe);
-    } else if (!xbe_offset(&x, va, nnew, &off) || !host_read(host, off, cur, nnew)) {
-        nc_log("hakuX-native-mods", "%s: [%s] %08x: not in the XBE's file", mod, xbe, va);
-    } else if (!on) {
-        remember(&g_mp, &g_nmp, xbe, va, cur, neu, nnew, false);
-    } else if (nold && memcmp(cur, old, nold)) {
-        nc_log("hakuX-native-mods", "%s: [%s] %08x: other bytes there, skipped", mod, xbe, va);
-    } else if (g_nhp < MAX_HOST_PATCHES && (g_hp[g_nhp].bytes = malloc(nnew))) {
-        HostPatch *p = &g_hp[g_nhp++];
-        snprintf(p->host, sizeof(p->host), "%s", host);
-        p->off = off;
-        p->len = nnew;
-        memcpy(p->bytes, neu, nnew);
-        remember(&g_mp, &g_nmp, xbe, va, cur, neu, nnew, true);
-        nc_log("hakuX-native-mods", "%s: [%s] %08x: %u bytes", mod, xbe, va, nnew);
+        return false;
     }
+    if (!host_xbe_info(host, &x)) {
+        nc_log("hakuX-native-mods", "%s: [%s] isn't an XBE", mod, xbe);
+        return false;
+    }
+    if (!xbe_offset(&x, va, nnew, &off) || !host_read(host, off, cur, nnew)) {
+        nc_log("hakuX-native-mods", "%s: [%s] %08x: not in the XBE's file", mod, xbe, va);
+        return false;
+    }
+    if (!on) {
+        remember(&g_mp, &g_nmp, xbe, va, cur, neu, nnew, false);
+        return false;
+    }
+    if (nold && memcmp(cur, old, nold)) {
+        nc_log("hakuX-native-mods", "%s: [%s] %08x: other bytes there, skipped", mod, xbe, va);
+        return false;
+    }
+    if (g_nhp >= MAX_HOST_PATCHES || !(g_hp[g_nhp].bytes = malloc(nnew))) {
+        nc_log("hakuX-native-mods", "%s: [%s] %08x: title-update patch table full or out of memory",
+               mod, xbe, va);
+        return false;
+    }
+    HostPatch *p = &g_hp[g_nhp++];
+    snprintf(p->host, sizeof(p->host), "%s", host);
+    p->off = off;
+    p->len = nnew;
+    memcpy(p->bytes, neu, nnew);
+    remember(&g_mp, &g_nmp, xbe, va, cur, neu, nnew, true);
+    nc_log("hakuX-native-mods", "%s: [%s] %08x: %u bytes", mod, xbe, va, nnew);
+    return true;
 }
 
 /* "0x0011A2B4: 90 90" or "0x0011A2B4: 74 05 -> EB 05"; a mod that is off
  * (on false) is only remembered, with the disc's bytes */
-static void patch(NcDisc *disc, const char *xbe, const char *mod, const char *line, bool on)
+static bool patch(NcDisc *disc, const char *xbe, const char *mod, const char *line, bool on)
 {
     char *colon;
     const uint32_t va = (uint32_t)strtoul(line, &colon, 0);
@@ -277,29 +292,42 @@ static void patch(NcDisc *disc, const char *xbe, const char *mod, const char *li
     uint32_t off;
     if (*colon != ':' || !nnew || (nold && nold != nnew) || (*p && *p != '#')) {
         nc_log("hakuX-native-mods", "%s: [%s] \"%s\": not a patch", mod, xbe, line);
-    } else if (is_update(xbe)) {
-        patch_update(disc, xbe, mod, va, old, nold, neu, nnew, on);
-    } else if (!xbe_info(disc, xbe, &x)) {
+        return false;
+    }
+    if (is_update(xbe)) {
+        const bool applied = patch_update(disc, xbe, mod, va, old, nold, neu, nnew, on);
+        return on && applied;
+    }
+    if (!xbe_info(disc, xbe, &x)) {
         nc_log("hakuX-native-mods", "%s: [%s] isn't an XBE on the disc", mod, xbe);
-    } else if (!xbe_offset(&x, va, nnew, &off)) {
+        return false;
+    }
+    if (!xbe_offset(&x, va, nnew, &off)) {
         nc_log("hakuX-native-mods", "%s: [%s] %08x: not in the XBE's file", mod, xbe, va);
-    } else if (!on) {
+        return false;
+    }
+    if (!on) {
         NcDiscFile f;
         uint8_t orig[256];
         if (nc_disc_find_orig(disc, xbe, &f) && nc_disc_read_orig(disc, &f, off, orig, nnew)) {
             remember(&g_mp, &g_nmp, xbe, va, orig, neu, nnew, false);
         }
-    } else {
-        NcDiscFile f;
-        uint8_t cur[256];
-        if (!nc_disc_find(disc, xbe, &f) || !nc_disc_read(disc, &f, off, cur, nnew) ||
-            (nold && memcmp(cur, old, nold))) {
-            nc_log("hakuX-native-mods", "%s: [%s] %08x: other bytes there, skipped", mod, xbe, va);
-        } else if (nc_disc_overlay_patch(disc, xbe, off, neu, nnew)) {
-            remember(&g_mp, &g_nmp, xbe, va, cur, neu, nnew, true);
-            nc_log("hakuX-native-mods", "%s: [%s] %08x: %u bytes", mod, xbe, va, nnew);
-        }
+        return false;
     }
+    NcDiscFile f;
+    uint8_t cur[256];
+    if (!nc_disc_find(disc, xbe, &f) || !nc_disc_read(disc, &f, off, cur, nnew) ||
+        (nold && memcmp(cur, old, nold))) {
+        nc_log("hakuX-native-mods", "%s: [%s] %08x: other bytes there, skipped", mod, xbe, va);
+        return false;
+    }
+    if (!nc_disc_overlay_patch(disc, xbe, off, neu, nnew)) {
+        nc_log("hakuX-native-mods", "%s: [%s] %08x: patch could not be installed", mod, xbe, va);
+        return false;
+    }
+    remember(&g_mp, &g_nmp, xbe, va, cur, neu, nnew, true);
+    nc_log("hakuX-native-mods", "%s: [%s] %08x: %u bytes", mod, xbe, va, nnew);
+    return true;
 }
 
 /* The file name of a path (either slash). */
@@ -505,6 +533,7 @@ void nc_mods_install(NcDisc *disc)
     }
     char line[1024];
     unsigned files = 0, bad = 0, lines = 0;
+    unsigned enabled_patch_lines = 0, applied_patch_lines = 0;
     bool sealed = false, have_cheat = false;
     while (fgets(line, sizeof(line), fp)) {
         line[strcspn(line, "\r\n")] = 0;
@@ -512,8 +541,18 @@ void nc_mods_install(NcDisc *disc)
         const char *kind = field(&s);
         if (!strcmp(kind, "refresh")) {
             const unsigned hz = (unsigned)atoi(s);
-            nc_dev_nv2a_vblank_multiply((hz + 30) / 60);
-            nc_log("hakuX-native-mods", "vblank at %u Hz for a 60 Hz mode", (hz + 30) / 60 * 60);
+            const unsigned multiplier =
+                nc_mod_refresh_multiplier(hz, enabled_patch_lines, applied_patch_lines);
+            nc_dev_nv2a_vblank_multiply(multiplier);
+            if (hz > 60 && multiplier == 1) {
+                nc_log("hakuX-native-mods",
+                       "requested %u Hz withheld: only %u of %u enabled patch lines installed; keeping 60 Hz",
+                       hz, applied_patch_lines, enabled_patch_lines);
+            } else if (multiplier == 1 && hz != 60) {
+                nc_log("hakuX-native-mods", "unsupported refresh %u Hz; keeping 60 Hz", hz);
+            } else {
+                nc_log("hakuX-native-mods", "vblank at %u Hz for a 60 Hz mode", multiplier * 60);
+            }
             continue;
         }
         if (!strcmp(kind, "file")) {
@@ -530,8 +569,16 @@ void nc_mods_install(NcDisc *disc)
             sealed = true;
         }
         if (!strcmp(kind, "patch") || !strcmp(kind, "patchoff")) {
+            const bool enabled = !strcmp(kind, "patch");
             const char *xbe = field(&s), *mod = field(&s);
-            patch(disc, xbe, mod, s, kind[5] != 'o');
+            if (enabled) {
+                enabled_patch_lines++;
+                if (patch(disc, xbe, mod, s, true)) {
+                    applied_patch_lines++;
+                }
+            } else {
+                (void)patch(disc, xbe, mod, s, false);
+            }
         } else if (!strcmp(kind, "cheat")) {
             const bool on = atoi(field(&s)) != 0, once = atoi(field(&s)) != 0;
             have_cheat = nc_cheat_add(s, on, once) >= 0;
