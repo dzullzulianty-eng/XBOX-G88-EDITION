@@ -2,8 +2,9 @@
  * hakuX native core — a run's options, the arguments a front end passes on
  * (the app's NativeCoreActivity.getArguments, xboxrun's command line):
  *
- *   uncap            every frame presented at once, without waiting for
- *                    vblank (the HLE GPU's HAKUX_HLE_UNCAP)
+ *   uncap            request uncapped presentation; push-buffer guest vblank
+ *                    remains timing-locked until host presentation can be
+ *                    decoupled safely from the Xbox clock
  *   relaunch         a title's reboot into another of its XBEs
  *   loadstate=FILE   boot into a savestate (native/state)
  *   mods=FILE        the run's mods and cheats (native/core/mods.h)
