@@ -271,6 +271,11 @@
   <string name="settings_half_scale_eco">Profil render Eco 0,5× untuk semua permainan</string>
   <string name="settings_half_scale_eco_desc">Batasi skala render HLE hingga 0,5× sejak permainan dimulai, matikan FXAA, dan gunakan pembesaran bilinear. Pengaturan per permainan tetap tersimpan. Tidak mengubah timing CPU, vblank, audio, atau FPS Xbox. Berlaku saat permainan berikutnya dimulai.</string>
   <string name="settings_half_scale_eco_active">Profil Eco aktif: target render yang dapat diskalakan memakai sekitar 25% jumlah piksel dibanding 1×. Beberapa target kecil tetap 1× demi kompatibilitas. Ini dapat mengurangi beban GPU, tetapi tidak menjamin penghematan baterai atau FPS tertentu.</string>
+  <string name="settings_performance_profile">Profil performa grafis</string>
+  <string name="settings_performance_profile_desc">Pilih satu profil global. Pengaturan khusus tiap permainan tetap tersimpan dan digunakan kembali saat profil Standar dipilih. Perubahan berlaku saat permainan berikutnya dimulai.</string>
+  <string name="settings_performance_standard">Standar — gunakan pengaturan grafis yang dipilih</string>
+  <string name="settings_performance_low_load">Beban rendah — maksimal 1×, FXAA nonaktif, bilinear, FPS tanpa batas dinonaktifkan</string>
+  <string name="settings_performance_eco">Eco — maksimal 0,5×, FXAA nonaktif, bilinear</string>
   <string name="settings_format_letterbox">Letterbox</string>
   <string name="settings_format_normal">Normal (4:3)</string>
   <string name="settings_format_widescreen">Layar lebar (16:9)</string>
