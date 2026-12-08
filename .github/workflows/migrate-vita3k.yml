@@ -41,9 +41,9 @@ jobs:
           CUSTOM="refs/remotes/vtke-feature"
           UPSTREAM="refs/remotes/vita3k-upstream/master"
 
-          git cat-file -e "${BASE}^{commit}"
-          git cat-file -e "${CUSTOM}^{commit}"
-          git cat-file -e "${UPSTREAM}^{commit}"
+          git cat-file -e "$BASE^{commit}"
+          git cat-file -e "$CUSTOM^{commit}"
+          git cat-file -e "$UPSTREAM^{commit}"
 
           echo "Resetting the working tree to the latest official Vita3K master source."
           git read-tree --reset -u "$UPSTREAM"
@@ -53,11 +53,9 @@ jobs:
 
           echo "Applying Android-specific VTKE2.0 changes on top of current upstream."
           while IFS= read -r path; do
-            [[ -z "$path" ]] && continue
-
+            [ -z "$path" ] && continue
             case "$path" in
               .github/workflows/c-cpp.yml)
-                # Replaced below with an Android-only build workflow.
                 continue
                 ;;
               vita3k/config/include/config/config.h|\
@@ -67,7 +65,6 @@ jobs:
               vita3k/renderer/src/vulkan/pipeline_cache.cpp|\
               vita3k/renderer/src/vulkan/renderer.cpp|\
               vita3k/shader/src/usse_utilities.cpp)
-                # Three-way merge custom changes with the newer upstream file.
                 base_file="$(mktemp)"
                 custom_file="$(mktemp)"
                 upstream_file="$(mktemp)"
@@ -92,7 +89,7 @@ jobs:
           done < "$changed_file"
 
           mkdir -p .github/workflows
-          find .github/workflows -maxdepth 1 -type f -delete
+          find .github/workflows -type f -delete
 
           cat > .github/workflows/c-cpp.yml <<'ANDROID_CI'
           name: Vita3K Android CI
@@ -111,7 +108,6 @@ jobs:
           permissions:
             contents: read
 
-          # One Android build at a time across all branches; the newest run wins.
           concurrency:
             group: vita3k-android
             cancel-in-progress: true
@@ -122,7 +118,7 @@ jobs:
               runs-on: ubuntu-latest
               timeout-minutes: 180
               env:
-                VCPKG_DEFAULT_BINARY_CACHE: ${{ ' github.workspace }}/.vcpkg-binary-cache
+                VCPKG_DEFAULT_BINARY_CACHE: __GH_EXPR_OPEN__ github.workspace }}/.vcpkg-binary-cache
                 CCACHE_COMPILERCHECK: '%compiler% --version'
 
               steps:
@@ -136,8 +132,8 @@ jobs:
                 - name: Restore vcpkg binary cache
                   uses: actions/cache@v6
                   with:
-                    path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
-                    key: vcpkg-bincache-android-${{ hashFiles('vcpkg.json', 'CMakeLists.txt', 'cmake/**', '.ci/**', 'android/app/build.gradle', '.github/workflows/c-cpp.yml') }}
+                    path: __GH_EXPR_OPEN__ env.VCPKG_DEFAULT_BINARY_CACHE }}
+                    key: vcpkg-bincache-android-__GH_EXPR_OPEN__ hashFiles('vcpkg.json', 'CMakeLists.txt', 'cmake/**', '.ci/**', 'android/app/build.gradle', '.github/workflows/c-cpp.yml') }}
                     restore-keys: |
                       vcpkg-bincache-android-
 
@@ -170,7 +166,7 @@ jobs:
 
                 - name: Decode optional Android signing key
                   env:
-                    KEYSTORE_ENCODED: ${{ secrets.KEYSTORE }}
+                    KEYSTORE_ENCODED: __GH_EXPR_OPEN__ secrets.KEYSTORE }}
                   run: |
                     if [ -n "$KEYSTORE_ENCODED" ]; then
                       echo "$KEYSTORE_ENCODED" | base64 --decode > /home/runner/keystore.jks
@@ -185,343 +181,31 @@ jobs:
                 - name: Build Android target
                   env:
                     SIGNING_STORE_PATH: /home/runner/keystore.jks
-                    SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
-                    SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
-                    SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+                    SIGNING_STORE_PASSWORD: __GH_EXPR_OPEN__ secrets.SIGNING_STORE_PASSWORD }}
+                    SIGNING_KEY_ALIAS: __GH_EXPR_OPEN__ secrets.SIGNING_KEY_ALIAS }}
+                    SIGNING_KEY_PASSWORD: __GH_EXPR_OPEN__ secrets.SIGNING_KEY_PASSWORD }}
                     VCPKG_ROOT: /usr/local/share/vcpkg
-                    ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_HOME }}
-                  run: bash ./.ci/build-android.sh "${{ env.ARTIFACT_DIR }}"
+                    ANDROID_NDK_HOME: __GH_EXPR_OPEN__ env.ANDROID_NDK_HOME }}
+                  run: bash ./.ci/build-android.sh "__GH_EXPR_OPEN__ env.ARTIFACT_DIR }}"
 
                 - name: Verify APK output
-                  run: test -s "${{ env.ARTIFACT_DIR }}/app.apk"
+                  run: test -s "__GH_EXPR_OPEN__ env.ARTIFACT_DIR }}/app.apk"
 
                 - name: Upload Android APK artifact
                   uses: actions/upload-artifact@v7
                   with:
-                    name: ${{ env.ARTIFACT_NAME }}
-                    path: ${{ env.ARTIFACT_DIR }}/app.apk
-                    if-no-files-found: error
- }}{{ github.workspace }}/.vcpkg-binary-cache
-                CCACHE_COMPILERCHECK: '%compiler% --version'
-
-              steps:
-                - uses: actions/checkout@v7
-                  with:
-                    fetch-depth: 0
-
-                - name: Check out pinned submodules
-                  run: git submodule update --init --recursive --depth 1 --jobs 8
-
-                - name: Restore vcpkg binary cache
-                  uses: actions/cache@v6
-                  with:
-                    path: ${{ ' env.VCPKG_DEFAULT_BINARY_CACHE }}
-                    key: vcpkg-bincache-android-${{ hashFiles('vcpkg.json', 'CMakeLists.txt', 'cmake/**', '.ci/**', 'android/app/build.gradle', '.github/workflows/c-cpp.yml') }}
-                    restore-keys: |
-                      vcpkg-bincache-android-
-
-                - name: Set up Java 17
-                  uses: actions/setup-java@v6
-                  with:
-                    distribution: temurin
-                    java-version: '17'
-
-                - name: Set up Gradle
-                  uses: gradle/actions/setup-gradle@v6
-                  with:
-                    add-job-summary: on-failure
-                    cache-provider: basic
-                    validate-wrappers: false
-
-                - name: Set up Android SDK tools
-                  uses: android-actions/setup-android@v4
-                  with:
-                    packages: ''
-
-                - name: Set up Android build environment
-                  run: |
-                    mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
-                    bash ./.ci/setup-android.sh
-
-                - uses: hendrikmuhs/ccache-action@v1.2.26
-                  with:
-                    max-size: 5G
-
-                - name: Decode optional Android signing key
-                  env:
-                    KEYSTORE_ENCODED: ${{ secrets.KEYSTORE }}
-                  run: |
-                    if [ -n "$KEYSTORE_ENCODED" ]; then
-                      echo "$KEYSTORE_ENCODED" | base64 --decode > /home/runner/keystore.jks
-                    fi
-
-                - name: Compute artifact paths
-                  shell: bash
-                  run: |
-                    echo "ARTIFACT_NAME=vita3k-$(git rev-parse --short HEAD)-android-arm64" >> "$GITHUB_ENV"
-                    echo "ARTIFACT_DIR=artifacts/vita3k-$(git rev-parse --short HEAD)-android-arm64" >> "$GITHUB_ENV"
-
-                - name: Build Android target
-                  env:
-                    SIGNING_STORE_PATH: /home/runner/keystore.jks
-                    SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
-                    SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
-                    SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-                    VCPKG_ROOT: /usr/local/share/vcpkg
-                    ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_HOME }}
-                  run: bash ./.ci/build-android.sh "${{ env.ARTIFACT_DIR }}"
-
-                - name: Verify APK output
-                  run: test -s "${{ env.ARTIFACT_DIR }}/app.apk"
-
-                - name: Upload Android APK artifact
-                  uses: actions/upload-artifact@v7
-                  with:
-                    name: ${{ env.ARTIFACT_NAME }}
-                    path: ${{ env.ARTIFACT_DIR }}/app.apk
-                    if-no-files-found: error
- }}{{ env.VCPKG_DEFAULT_BINARY_CACHE }}
-                    key: vcpkg-bincache-android-${{ ' hashFiles('vcpkg.json', 'CMakeLists.txt', 'cmake/**', '.ci/**', 'android/app/build.gradle', '.github/workflows/c-cpp.yml') }}
-                    restore-keys: |
-                      vcpkg-bincache-android-
-
-                - name: Set up Java 17
-                  uses: actions/setup-java@v6
-                  with:
-                    distribution: temurin
-                    java-version: '17'
-
-                - name: Set up Gradle
-                  uses: gradle/actions/setup-gradle@v6
-                  with:
-                    add-job-summary: on-failure
-                    cache-provider: basic
-                    validate-wrappers: false
-
-                - name: Set up Android SDK tools
-                  uses: android-actions/setup-android@v4
-                  with:
-                    packages: ''
-
-                - name: Set up Android build environment
-                  run: |
-                    mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
-                    bash ./.ci/setup-android.sh
-
-                - uses: hendrikmuhs/ccache-action@v1.2.26
-                  with:
-                    max-size: 5G
-
-                - name: Decode optional Android signing key
-                  env:
-                    KEYSTORE_ENCODED: ${{ secrets.KEYSTORE }}
-                  run: |
-                    if [ -n "$KEYSTORE_ENCODED" ]; then
-                      echo "$KEYSTORE_ENCODED" | base64 --decode > /home/runner/keystore.jks
-                    fi
-
-                - name: Compute artifact paths
-                  shell: bash
-                  run: |
-                    echo "ARTIFACT_NAME=vita3k-$(git rev-parse --short HEAD)-android-arm64" >> "$GITHUB_ENV"
-                    echo "ARTIFACT_DIR=artifacts/vita3k-$(git rev-parse --short HEAD)-android-arm64" >> "$GITHUB_ENV"
-
-                - name: Build Android target
-                  env:
-                    SIGNING_STORE_PATH: /home/runner/keystore.jks
-                    SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
-                    SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
-                    SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-                    VCPKG_ROOT: /usr/local/share/vcpkg
-                    ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_HOME }}
-                  run: bash ./.ci/build-android.sh "${{ env.ARTIFACT_DIR }}"
-
-                - name: Verify APK output
-                  run: test -s "${{ env.ARTIFACT_DIR }}/app.apk"
-
-                - name: Upload Android APK artifact
-                  uses: actions/upload-artifact@v7
-                  with:
-                    name: ${{ env.ARTIFACT_NAME }}
-                    path: ${{ env.ARTIFACT_DIR }}/app.apk
-                    if-no-files-found: error
- }}{{ hashFiles('vcpkg.json', 'CMakeLists.txt', 'cmake/**', '.ci/**', 'android/app/build.gradle', '.github/workflows/c-cpp.yml') }}
-                    restore-keys: |
-                      vcpkg-bincache-android-
-
-                - name: Set up Java 17
-                  uses: actions/setup-java@v6
-                  with:
-                    distribution: temurin
-                    java-version: '17'
-
-                - name: Set up Gradle
-                  uses: gradle/actions/setup-gradle@v6
-                  with:
-                    add-job-summary: on-failure
-                    cache-provider: basic
-                    validate-wrappers: false
-
-                - name: Set up Android SDK tools
-                  uses: android-actions/setup-android@v4
-                  with:
-                    packages: ''
-
-                - name: Set up Android build environment
-                  run: |
-                    mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
-                    bash ./.ci/setup-android.sh
-
-                - uses: hendrikmuhs/ccache-action@v1.2.26
-                  with:
-                    max-size: 5G
-
-                - name: Decode optional Android signing key
-                  env:
-                    KEYSTORE_ENCODED: ${{ ' secrets.KEYSTORE }}
-                  run: |
-                    if [ -n "$KEYSTORE_ENCODED" ]; then
-                      echo "$KEYSTORE_ENCODED" | base64 --decode > /home/runner/keystore.jks
-                    fi
-
-                - name: Compute artifact paths
-                  shell: bash
-                  run: |
-                    echo "ARTIFACT_NAME=vita3k-$(git rev-parse --short HEAD)-android-arm64" >> "$GITHUB_ENV"
-                    echo "ARTIFACT_DIR=artifacts/vita3k-$(git rev-parse --short HEAD)-android-arm64" >> "$GITHUB_ENV"
-
-                - name: Build Android target
-                  env:
-                    SIGNING_STORE_PATH: /home/runner/keystore.jks
-                    SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
-                    SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
-                    SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-                    VCPKG_ROOT: /usr/local/share/vcpkg
-                    ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_HOME }}
-                  run: bash ./.ci/build-android.sh "${{ env.ARTIFACT_DIR }}"
-
-                - name: Verify APK output
-                  run: test -s "${{ env.ARTIFACT_DIR }}/app.apk"
-
-                - name: Upload Android APK artifact
-                  uses: actions/upload-artifact@v7
-                  with:
-                    name: ${{ env.ARTIFACT_NAME }}
-                    path: ${{ env.ARTIFACT_DIR }}/app.apk
-                    if-no-files-found: error
- }}{{ secrets.KEYSTORE }}
-                  run: |
-                    if [ -n "$KEYSTORE_ENCODED" ]; then
-                      echo "$KEYSTORE_ENCODED" | base64 --decode > /home/runner/keystore.jks
-                    fi
-
-                - name: Compute artifact paths
-                  shell: bash
-                  run: |
-                    echo "ARTIFACT_NAME=vita3k-$(git rev-parse --short HEAD)-android-arm64" >> "$GITHUB_ENV"
-                    echo "ARTIFACT_DIR=artifacts/vita3k-$(git rev-parse --short HEAD)-android-arm64" >> "$GITHUB_ENV"
-
-                - name: Build Android target
-                  env:
-                    SIGNING_STORE_PATH: /home/runner/keystore.jks
-                    SIGNING_STORE_PASSWORD: ${{ ' secrets.SIGNING_STORE_PASSWORD }}
-                    SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
-                    SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-                    VCPKG_ROOT: /usr/local/share/vcpkg
-                    ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_HOME }}
-                  run: bash ./.ci/build-android.sh "${{ env.ARTIFACT_DIR }}"
-
-                - name: Verify APK output
-                  run: test -s "${{ env.ARTIFACT_DIR }}/app.apk"
-
-                - name: Upload Android APK artifact
-                  uses: actions/upload-artifact@v7
-                  with:
-                    name: ${{ env.ARTIFACT_NAME }}
-                    path: ${{ env.ARTIFACT_DIR }}/app.apk
-                    if-no-files-found: error
- }}{{ secrets.SIGNING_STORE_PASSWORD }}
-                    SIGNING_KEY_ALIAS: ${{ ' secrets.SIGNING_KEY_ALIAS }}
-                    SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-                    VCPKG_ROOT: /usr/local/share/vcpkg
-                    ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_HOME }}
-                  run: bash ./.ci/build-android.sh "${{ env.ARTIFACT_DIR }}"
-
-                - name: Verify APK output
-                  run: test -s "${{ env.ARTIFACT_DIR }}/app.apk"
-
-                - name: Upload Android APK artifact
-                  uses: actions/upload-artifact@v7
-                  with:
-                    name: ${{ env.ARTIFACT_NAME }}
-                    path: ${{ env.ARTIFACT_DIR }}/app.apk
-                    if-no-files-found: error
- }}{{ secrets.SIGNING_KEY_ALIAS }}
-                    SIGNING_KEY_PASSWORD: ${{ ' secrets.SIGNING_KEY_PASSWORD }}
-                    VCPKG_ROOT: /usr/local/share/vcpkg
-                    ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_HOME }}
-                  run: bash ./.ci/build-android.sh "${{ env.ARTIFACT_DIR }}"
-
-                - name: Verify APK output
-                  run: test -s "${{ env.ARTIFACT_DIR }}/app.apk"
-
-                - name: Upload Android APK artifact
-                  uses: actions/upload-artifact@v7
-                  with:
-                    name: ${{ env.ARTIFACT_NAME }}
-                    path: ${{ env.ARTIFACT_DIR }}/app.apk
-                    if-no-files-found: error
- }}{{ secrets.SIGNING_KEY_PASSWORD }}
-                    VCPKG_ROOT: /usr/local/share/vcpkg
-                    ANDROID_NDK_HOME: ${{ ' env.ANDROID_NDK_HOME }}
-                  run: bash ./.ci/build-android.sh "${{ env.ARTIFACT_DIR }}"
-
-                - name: Verify APK output
-                  run: test -s "${{ env.ARTIFACT_DIR }}/app.apk"
-
-                - name: Upload Android APK artifact
-                  uses: actions/upload-artifact@v7
-                  with:
-                    name: ${{ env.ARTIFACT_NAME }}
-                    path: ${{ env.ARTIFACT_DIR }}/app.apk
-                    if-no-files-found: error
- }}{{ env.ANDROID_NDK_HOME }}
-                  run: bash ./.ci/build-android.sh "${{ ' env.ARTIFACT_DIR }}"
-
-                - name: Verify APK output
-                  run: test -s "${{ env.ARTIFACT_DIR }}/app.apk"
-
-                - name: Upload Android APK artifact
-                  uses: actions/upload-artifact@v7
-                  with:
-                    name: ${{ env.ARTIFACT_NAME }}
-                    path: ${{ env.ARTIFACT_DIR }}/app.apk
-                    if-no-files-found: error
- }}{{ env.ARTIFACT_DIR }}"
-
-                - name: Verify APK output
-                  run: test -s "${{ ' env.ARTIFACT_DIR }}/app.apk"
-
-                - name: Upload Android APK artifact
-                  uses: actions/upload-artifact@v7
-                  with:
-                    name: ${{ env.ARTIFACT_NAME }}
-                    path: ${{ env.ARTIFACT_DIR }}/app.apk
-                    if-no-files-found: error
- }}{{ env.ARTIFACT_DIR }}/app.apk"
-
-                - name: Upload Android APK artifact
-                  uses: actions/upload-artifact@v7
-                  with:
-                    name: ${{ ' env.ARTIFACT_NAME }}
-                    path: ${{ env.ARTIFACT_DIR }}/app.apk
-                    if-no-files-found: error
- }}{{ env.ARTIFACT_NAME }}
-                    path: ${{ ' env.ARTIFACT_DIR }}/app.apk
-                    if-no-files-found: error
- }}{{ env.ARTIFACT_DIR }}/app.apk
+                    name: __GH_EXPR_OPEN__ env.ARTIFACT_NAME }}
+                    path: __GH_EXPR_OPEN__ env.ARTIFACT_DIR }}/app.apk
                     if-no-files-found: error
           ANDROID_CI
+
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path(".github/workflows/c-cpp.yml")
+          s = p.read_text()
+          s = s.replace("__GH_EXPR_OPEN__", chr(36) + "{{")
+          p.write_text(s)
+          PY
 
           cat > README.md <<'ANDROID_README'
           # Vita3K Android — G88 Edition
