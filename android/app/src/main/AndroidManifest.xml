@@ -1,85 +1,146 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<?xml version="1.0" encoding="utf-8"?>
 
-  <!-- The games' rumble, on the controllers (and a handheld's body). -->
-  <uses-permission android:name="android.permission.VIBRATE" />
-  <!-- hakuX's releases on GitHub: the check for a newer one and its APK
-       (data/Updates.kt), installed by the system installer, which asks. -->
-  <uses-permission android:name="android.permission.INTERNET" />
-  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-  <!-- The console's network (native/net, data/Network.kt): the local network's
-       broadcast address, and the multicast lock its system link broadcasts
-       need on Wi-Fi. -->
-  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-  <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-  <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:installLocation="auto">
 
-  <application
-    android:name=".HakuXApplication"
-    android:label="@string/app_name"
-    android:icon="@mipmap/ic_launcher"
-    android:roundIcon="@mipmap/ic_launcher_round"
-    android:localeConfig="@xml/locales_config"
-    android:allowBackup="false"
-    android:appCategory="game"
-    android:supportsRtl="true"
-    android:theme="@style/Theme.HakuX">
+    <!-- Vulkan is optional for installation and firmware setup.
+         A compatible Vulkan device/driver is required for game rendering. -->
+    <uses-feature
+        android:name="android.hardware.vulkan.version"
+        android:version="0x400000"
+        android:required="false" />
 
-    <!-- The app's screens (Compose) and the entry for frontends' launches.
-         singleTop: a frontend's launch while the library is open comes to
-         it (onNewIntent); Android would otherwise only bring it forward
-         when the intents match but for their extras (rom_path). -->
-    <activity
-      android:name=".LauncherActivity"
-      android:launchMode="singleTop"
-      android:screenOrientation="fullSensor"
-      android:windowSoftInputMode="adjustResize|stateHidden"
-      android:exported="true">
+    <!-- OpenGL ES 3.2 -->
+    <uses-feature
+        android:glEsVersion="0x00030002"
+        android:required="false" />
 
-      <intent-filter>
-        <action android:name="android.intent.action.MAIN" />
-        <category android:name="android.intent.category.LAUNCHER" />
-      </intent-filter>
+    <!-- Touchscreen support -->
+    <uses-feature
+        android:name="android.hardware.touchscreen"
+        android:required="false" />
 
-      <intent-filter>
-        <action android:name="android.intent.action.VIEW" />
-        <category android:name="android.intent.category.DEFAULT" />
-        <data android:scheme="file" />
-        <data android:scheme="content" />
-        <data android:mimeType="*/*" />
-      </intent-filter>
-    </activity>
+    <!-- Game controller support -->
+    <uses-feature
+        android:name="android.hardware.bluetooth"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.gamepad"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.usb.host"
+        android:required="false" />
 
-    <!-- A title's quick reboot into another of its XBEs: the core starts
-         again in a new process once the old one is gone, the game's last
-         frame on screen meanwhile. -->
-    <activity
-      android:name=".RelaunchActivity"
-      android:theme="@style/Theme.HakuX.Game"
-      android:screenOrientation="sensorLandscape"
-      android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
-      android:excludeFromRecents="true"
-      android:noHistory="true"
-      android:exported="false" />
+    <!-- External mouse input events -->
+    <uses-feature
+        android:name="android.hardware.type.pc"
+        android:required="false" />
 
-    <!-- The system installer's answers about an update (data/Updates.kt). -->
-    <receiver
-      android:name=".data.UpdateInstallReceiver"
-      android:exported="false" />
+    <!-- Audio recording support -->
+    <!-- if you want to capture audio, uncomment this. -->
+    <!-- Disable for the time being as it looks like some antiviruses consider Vita3K as a malware because of it -->
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
 
-    <!-- The core: libhakuxcore.so on SDL3, in its own process. -->
-    <activity
-      android:name=".NativeCoreActivity"
-      android:theme="@style/Theme.HakuX.Game"
-      android:screenOrientation="sensorLandscape"
-      android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
-      android:hardwareAccelerated="true"
-      android:process=":native"
-      android:exported="false">
+    <!-- Camera support -->
+    <!-- if you want to record video, uncomment this. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
-      <meta-data
-        android:name="SDL_MAIN_LIBRARY"
-        android:value="hakuxcore" />
-    </activity>
+    <!-- Allow downloading to the external storage on Android 5.1 and older -->
+    <!-- <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="22" /> -->
+    <!-- For android API <= 29 (Up to Android 10), use Legacy storage, otherwise use the MANAGE_EXTERNAL_STORAGE permission -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        android:minSdkVersion="30" />
 
-  </application>
+    <!-- Allow access to Bluetooth devices -->
+    <!-- Currently this is just for Steam Controller support and requires setting SDL_HINT_JOYSTICK_HIDAPI_STEAM -->
+    <!-- <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" /> -->
+    <!-- <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" /> -->
+
+    <!-- Allow access to the vibrator -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+
+    <uses-permission android:name = "android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name = "android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name = "android.permission.INTERNET"/>
+    <uses-permission
+        android:name="android.permission.ACCESS_LOCAL_NETWORK"
+        android:minSdkVersion="37" />
+
+    <!-- if you want to capture audio, uncomment this. -->
+    <!-- <uses-permission android:name="android.permission.RECORD_AUDIO" /> -->
+
+    <!-- Create a Java class extending SDLActivity and place it in a
+         directory under app/src/main/java matching the package, e.g. app/src/main/java/com/gamemaker/game/MyGame.java
+
+         then replace "SDLActivity" with the name of your class (e.g. "MyGame")
+         in the XML below.
+         An example Java class can be found in README-android.md
+
+         The requestLegacyExternalStorage parameter only has an effect when running on Android <= 10
+    -->
+    <application
+        android:name=".Vita3KApplication"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:label="@string/app_name"
+        android:icon="@mipmap/aot_launcher"
+        android:allowBackup="true"
+        android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
+        android:hardwareAccelerated="true"
+        android:appCategory="game"
+        android:isGame="true"
+        android:hasFragileUserData="true"
+        android:localeConfig="@xml/locales_config"
+        android:requestLegacyExternalStorage="true"
+        tools:targetApi="q">
+
+        <!-- Main Compose UI activity (launcher) -->
+        <activity android:name=".MainActivity"
+            android:theme="@style/Theme.Vita3K.Starting"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|layoutDirection|locale|keyboard|keyboardHidden"
+            tools:targetApi="r">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- SDL game rendering activity -->
+        <activity android:name=".Emulator"
+            android:alwaysRetainTaskState="true"
+            android:launchMode="singleTop"
+            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:preferMinimalPostProcessing="true"
+            android:theme="@style/Theme.Vita3K.Emulator"
+            android:exported="true"
+            tools:targetApi="r">
+
+            <!-- USB device handling -->
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+
+        </activity>
+
+        <service
+            android:name=".InstallForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+    </application>
+
 </manifest>

@@ -1,13 +1,17 @@
-# hakuX: text files are LF in the repository and in every checkout (with
-# core.autocrlf a Windows checkout had them CRLF, gradlew among them, and
-# files were committed with mixed endings); batch files keep CRLF
-*               text=auto eol=lf
-*.bat           text eol=crlf
-*.cmd           text eol=crlf
+# Properly detect files as C++ on Github
+*.h			linguist-language=cpp
+*.inc			linguist-language=cpp
+*.frag			linguist-language=GLSL
+*.vert			linguist-language=GLSL
 
-*.c.inc         diff=c
-*.h.inc         diff=c
-*.py            diff=python
+src/external/*	linguist-vendored
 
-# hakuX: shell scripts must keep LF (bash fails on CR), also on Windows checkouts
-*.sh            text eol=lf
+# Enforce line endings to LF for cross-compiling
+*.cpp			eol=lf
+*.inc			eol=lf
+*.frag			eol=lf
+*.vert			eol=lf
+*.h			eol=lf
+*.sh			eol=lf
+
+*.bat			eol=crlf

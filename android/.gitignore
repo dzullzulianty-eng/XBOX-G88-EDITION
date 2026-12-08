@@ -1,22 +1,25 @@
-# Android/Gradle
+# Build artifacts
 .gradle/
 build/
+bin/
+gen/
+out/
+.externalNativeBuild/
+.cxx/
+.kotlin/
+
+# Local configuration
 local.properties
+
+# IDE specific
+.idea/
 *.iml
-/.idea/
+*.ipr
+*.iws
+.navigation/
+captures/
+.cache/
 
-# Signing
-key.properties
-*.keystore
-*.jks
-
-# Android app outputs
-app/build/
-app/.cxx/
-
-# OS
+# System files
 .DS_Store
 Thumbs.db
-
-# Gradle temp artifacts (profile-out captures handled in root .gitignore)
-app/build.gradle.kts.tmp.*

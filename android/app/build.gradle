@@ -1,0 +1,272 @@
+plugins {
+	id 'com.android.application'
+	id 'org.jetbrains.kotlin.plugin.compose'
+}
+
+def signingStorePath = System.getenv("SIGNING_STORE_PATH")
+def signingStorePassword = System.getenv("SIGNING_STORE_PASSWORD")
+def signingKeyAlias = System.getenv("SIGNING_KEY_ALIAS")
+def signingKeyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+def hasCiSigning = signingStorePath && signingStorePassword && signingKeyAlias && signingKeyPassword
+
+// The default private bootstrap downloads firmware on first launch.
+// Personal PUP assets are embedded only when embedPrivateFirmware=true is set for a local build.
+def privateFirmwareBundleEnabled = providers.gradleProperty("privateFirmwareBundle")
+    .map { it.toBoolean() }
+    .getOrElse(false)
+def embedPrivateFirmwareEnabled = providers.gradleProperty("embedPrivateFirmware")
+    .map { it.toBoolean() }
+    .getOrElse(false)
+if (embedPrivateFirmwareEnabled && !privateFirmwareBundleEnabled) {
+    throw new GradleException("embedPrivateFirmware=true also requires privateFirmwareBundle=true.")
+}
+
+// By default, place personal-use PUPs in android/app/private-firmware.
+// Override with -PprivateFirmwareDir=/absolute/path/to/your/pups when building locally.
+def privateFirmwareSourceDir = rootProject.file(
+    providers.gradleProperty("privateFirmwareDir").getOrElse("app/private-firmware")
+)
+def generatedPrivateFirmwareAssets = layout.buildDirectory.dir("generated/privateFirmwareAssets")
+def privateFirmwareFiles = [
+    [name: "PSVUPDAT.PUP", size: 133_834_240L, sha256: "6ef6dc8da6db026f28647713e473486d770087a605c52a8d751bfca7478386cf"],
+    [name: "PSP2UPDAT_FONT.PUP", size: 56_768_512L, sha256: "f372d306a7f2711125bea29aa75cbcb1eb19724e9648478fba07b8d655b37344"],
+    [name: "PSP2UPDAT_PREINST.PUP", size: 128_798_720L, sha256: "339d1439eb329cfbd1a936f0a1563458e0555ef52975486b2844e24b6049e33e"]
+]
+
+def preparePrivateFirmwareAssets = tasks.register("preparePrivateFirmwareAssets") {
+    inputs.files(privateFirmwareFiles.collect { new File(privateFirmwareSourceDir, it.name) })
+    outputs.dir(generatedPrivateFirmwareAssets)
+
+    doLast {
+        File outputRoot = generatedPrivateFirmwareAssets.get().asFile
+        project.delete(outputRoot)
+        File outputDir = new File(outputRoot, "private-firmware")
+        if (!outputDir.mkdirs() && !outputDir.isDirectory()) {
+            throw new GradleException("Could not create generated private-firmware assets directory.")
+        }
+
+        privateFirmwareFiles.each { firmware ->
+            File source = new File(privateFirmwareSourceDir, firmware.name)
+            if (!source.isFile()) {
+                throw new GradleException(
+                    "Missing ${firmware.name} in ${privateFirmwareSourceDir}. " +
+                    "No PUP has been deleted; add the original file locally and retry."
+                )
+            }
+            if (source.length() != firmware.size) {
+                throw new GradleException(
+                    "${firmware.name} has ${source.length()} bytes; expected ${firmware.size}. " +
+                    "The source file is preserved and will not be modified."
+                )
+            }
+
+            def digest = java.security.MessageDigest.getInstance("SHA-256")
+            source.withInputStream { input ->
+                byte[] buffer = new byte[1024 * 1024]
+                int count
+                while ((count = input.read(buffer)) >= 0) {
+                    if (count > 0) digest.update(buffer, 0, count)
+                }
+            }
+            String actualHash = digest.digest().encodeHex().toString()
+            if (!actualHash.equalsIgnoreCase(firmware.sha256)) {
+                throw new GradleException(
+                    "SHA-256 mismatch for ${firmware.name}. " +
+                    "The source file is preserved; refusing to package an unverified PUP."
+                )
+            }
+
+            java.nio.file.Files.copy(
+                source.toPath(),
+                new File(outputDir, firmware.name).toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING
+            )
+        }
+    }
+}
+
+android {
+	namespace = "org.vita3k.emulator"
+	compileSdk {
+		version = release(37) {
+			minorApiLevel = 2
+		}
+	}
+	ndkVersion = "30.0.16248370"
+	buildFeatures {
+		buildConfig = true
+		compose = true
+	}
+
+	defaultConfig {
+		applicationId = "org.vita3k.emulator"
+		minSdk = 28
+		targetSdk = 37
+		versionCode = 23
+		versionName = "0.2.3"
+		buildConfigField "boolean", "PRIVATE_FIRMWARE_BUNDLE_ENABLED", privateFirmwareBundleEnabled.toString()
+		buildConfigField "boolean", "PRIVATE_FIRMWARE_ASSETS_EMBEDDED", embedPrivateFirmwareEnabled.toString()
+
+		ndk {
+			// The bundled Vita3K native core is built for 64-bit ARM only.
+			// Firmware network transfer is not GPU-specific; 32-bit and x86 support
+			// require separate native binaries and end-to-end validation.
+			abiFilters "arm64-v8a"
+		}
+	}
+
+	signingConfigs {
+		ci {
+			if (hasCiSigning) {
+				storeFile = file(signingStorePath)
+				storePassword = signingStorePassword
+				keyAlias = signingKeyAlias
+				keyPassword = signingKeyPassword
+			}
+		}
+	}
+
+	buildTypes {
+		debug {
+			debuggable = true
+			jniDebuggable = true
+			applicationIdSuffix = '.debug'
+		}
+
+		reldebug {
+			debuggable = true
+			jniDebuggable = true
+			externalNativeBuild {
+				cmake {
+					arguments "-DCMAKE_BUILD_TYPE=RelWithDebInfo"
+				}
+			}
+			minifyEnabled = false
+			shrinkResources = false
+			applicationIdSuffix = '.debug'
+			signingConfig = signingConfigs.debug
+		}
+
+		release {
+			debuggable = false
+			jniDebuggable = false
+			externalNativeBuild {
+				cmake {
+					arguments "-DCMAKE_BUILD_TYPE=Release"
+				}
+			}
+			minifyEnabled = true
+			shrinkResources = true
+			proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+			signingConfig = hasCiSigning ? signingConfigs.ci : signingConfigs.debug
+		}
+	}
+
+	compileOptions {
+		sourceCompatibility JavaVersion.VERSION_17
+		targetCompatibility JavaVersion.VERSION_17
+	}
+
+	sourceSets {
+		main {
+			jniLibs.srcDirs = ['../prebuilt']
+			assets {
+				srcDirs 'assets'
+			}
+			java {
+				srcDirs += ['../../external/sdl/android-project/app/src/main/java']
+			}
+		}
+	}
+
+	externalNativeBuild {
+		cmake {
+			path = '../../CMakeLists.txt'
+			version = '3.22.1+'
+		}
+	}
+
+	androidResources {
+		// Keep large PUP payloads uncompressed so Android can stream them efficiently.
+		noCompress += ['pup', 'PUP']
+	}
+
+	lint {
+		abortOnError = false
+		checkReleaseBuilds = false
+	}
+	packaging {
+		jniLibs {
+			useLegacyPackaging = true
+		}
+	}
+}
+
+if (embedPrivateFirmwareEnabled) {
+    // Bundled binaries are sourced from the developer's local/private directory only.
+    android.sourceSets.main.assets.srcDir(generatedPrivateFirmwareAssets)
+    tasks.named("preBuild").configure {
+        dependsOn(preparePrivateFirmwareAssets)
+    }
+
+    // Explicit post-build proof that all expected PUP assets are inside the APK.
+    tasks.register("verifyReleaseFirmwareAssets") {
+        dependsOn("assembleRelease")
+        doLast {
+            File apkFile = file("$buildDir/outputs/apk/release/app-release.apk")
+            if (!apkFile.isFile()) {
+                throw new GradleException("Release APK was not produced: $apkFile")
+            }
+
+            new java.util.zip.ZipFile(apkFile).withCloseable { archive ->
+                privateFirmwareFiles.each { firmware ->
+                    String entryName = "assets/private-firmware/${firmware.name}"
+                    def entry = archive.getEntry(entryName)
+                    if (entry == null || entry.size != firmware.size) {
+                        throw new GradleException(
+                            "APK is missing ${entryName} or its size does not match."
+                        )
+                    }
+
+                    def digest = java.security.MessageDigest.getInstance("SHA-256")
+                    archive.getInputStream(entry).withCloseable { input ->
+                        byte[] buffer = new byte[1024 * 1024]
+                        int count
+                        while ((count = input.read(buffer)) >= 0) {
+                            if (count > 0) digest.update(buffer, 0, count)
+                        }
+                    }
+                    String actualHash = digest.digest().encodeHex().toString()
+                    if (!actualHash.equalsIgnoreCase(firmware.sha256)) {
+                        throw new GradleException(
+                            "APK asset integrity check failed for ${firmware.name}."
+                        )
+                    }
+                }
+            }
+            logger.lifecycle("Verified all three PS Vita PUP assets inside ${apkFile}.")
+        }
+    }
+}
+
+dependencies {
+	implementation 'androidx.appcompat:appcompat:1.6.1'
+	implementation "androidx.core:core:1.12.0"
+	implementation 'androidx.core:core-google-shortcuts:1.1.0'
+	implementation 'com.google.android.material:material:1.11.0'
+	implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
+	implementation 'com.getkeepsafe.relinker:relinker:1.4.5'
+
+	implementation platform('androidx.compose:compose-bom:2025.04.00')
+	implementation 'androidx.compose.ui:ui'
+	implementation 'androidx.compose.material3:material3'
+	implementation 'androidx.compose.material:material-icons-extended'
+	implementation 'androidx.compose.ui:ui-tooling-preview'
+	implementation 'androidx.activity:activity-compose:1.9.3'
+	implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7'
+	implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.8.7'
+	implementation 'androidx.lifecycle:lifecycle-process:2.8.7'
+	implementation 'androidx.navigation:navigation-compose:2.8.5'
+	implementation 'io.coil-kt:coil-compose:2.7.0'
+	debugImplementation 'androidx.compose.ui:ui-tooling'
+}

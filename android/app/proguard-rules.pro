@@ -1,15 +1,13 @@
-# R8 for both build types: shrinking and optimizing the Kotlin and Compose
-# code (unshrunk, the debug APK carried 28 MB of dex; interpreted, it made the
-# library stutter on fast scrolls).
-
-# JNI: native methods are found by their class's and their own names
-# (Java_com_rfandango_haku_1x_NativeCoreActivity_nativeSetPad, ...); the
-# classes that hold them stay whole, unmerged and unrenamed.
--keepclasseswithmembers,includedescriptorclasses class * {
-    native <methods>;
-}
-
-# SDL's C code calls its Java side by name (static methods, fields, the
-# activity's overridable methods).
--keep class org.libsdl.app.** { *; }
--keep class * extends org.libsdl.app.SDLActivity { *; }
+# this is necessary so that native functions can call Java ones using JNI
+-keep class org.libsdl.app** { *; }
+-keep class org.vita3k.emulator.NativeLib { *; }
+-keep class org.vita3k.emulator.Emulator { *; }
+-keep class org.vita3k.emulator.EmuSurface { *; }
+-keep class org.vita3k.emulator.overlay.** { *; }
+-keep class org.vita3k.emulator.data.EmulatorConfig { *; }
+-keep class org.vita3k.emulator.data.NativeAppInfo { *; }
+-keep class org.vita3k.emulator.data.NativeImeState { *; }
+-keep class org.vita3k.emulator.data.NativeTrophy { *; }
+-keep class org.vita3k.emulator.data.NativeTrophyCollection { *; }
+-keep class org.vita3k.emulator.data.NativeUser { *; }
+-keep interface org.vita3k.emulator.data.InstallCallback { *; }

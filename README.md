@@ -1,43 +1,33 @@
-# hakuX
+# Vita3K Android — G88 Edition
 
-hakuX runs original Xbox games on Android (arm64), tuned for Adreno GPUs.
+Android-focused Vita3K emulator source based on the official Vita3K project, with Android interface, controller, and performance customizations maintained in this repository.
 
-Its core runs the game's x86 code on a JIT (a FEX fork) under a
-reimplementation of the Xbox kernel, and draws by decoding the push buffer
-the game's own Direct3D sends the NV2A into Vulkan. Audio is the MCPX APU,
-ported from xemu.
+## Build target
 
-## hakuX is free
+- GitHub Actions builds Android ARM64 APK only.
+- No Linux, macOS, or Windows build artifacts are produced by this repository's CI.
+- Shared Vita3K C++ core, CMake files, and third-party dependencies remain because the Android native target requires them.
 
-hakuX is free, and always will be. The only official download is
-[hakuX's GitHub releases](https://github.com/rfandango/hakuX/releases).
+## Build with GitHub Actions
 
-If you paid for hakuX in any way, shape or form, you were scammed. That
-includes a store purchase, a subscription, an in-app unlock, a "premium"
-build, or an app that repackages it. Ask for a refund wherever you paid, and
-get hakuX here for free.
+Open Actions → Vita3K Android CI and use the artifact named vita3k-<commit>-android-arm64.
 
-## Requirements
+Pushes to main and pull requests targeting main run the Android build. A newer run cancels the older Android CI run so the runner queue does not fill with stale builds.
 
-- An arm64 Android device with Vulkan. Custom Turnip drivers can be loaded
-  for Adreno GPUs.
-- Your own game images (ISO or XISO), dumped from discs you own.
+## Local Android build
 
-No BIOS, MCPX ROM or hard disk image is needed. hakuX doesn't include any
-copyrighted Xbox software.
+Requirements: Android SDK/NDK, Java 17, Gradle, CMake, vcpkg, and the pinned Git submodules.
 
-## Building
+    git submodule update --init --recursive --depth 1 --jobs 8
+    bash ./.ci/setup-android.sh
+    bash ./.ci/build-android.sh artifacts
 
-See [android/README.md](android/README.md).
+The app's configured native ABI is arm64-v8a. Check the Android Gradle configuration before changing supported ABIs.
 
-## License
+## Firmware and games
 
-hakuX is free software under the GNU General Public License, version 3 or
-later ([COPYING](COPYING)): anyone who distributes it, or a work based on it,
-must make the complete source available under the same license. The code
-ported from xemu (the MCPX APU) and the third-party components keep their
-own licenses, listed in [LICENSE](LICENSE) and [licenses/](licenses/).
+No commercial games or PlayStation Vita firmware are included in this source tree. Use firmware and game dumps that you are legally entitled to use; do not commit personal PUP files, keys, or game data to this public repository.
 
-## Notes
+## Upstream and license
 
-- hakuX is not affiliated with Microsoft.
+This repository is an independent Android-focused derivative, not an official Vita3K release. The upstream Vita3K project is licensed under GPL-2.0. Preserve upstream and third-party license notices when redistributing modified builds.

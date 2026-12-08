@@ -1,0 +1,30 @@
+pluginManagement {
+	repositories {
+		// Android Gradle Plugin artifacts are published by Google Maven.
+		google()
+		gradlePluginPortal()
+		mavenCentral()
+	}
+	// Resolve the Android Gradle plugin by its published Maven module. This
+	// avoids depending on the separate plugin-marker artifact during CI.
+	resolutionStrategy {
+		eachPlugin {
+			if (requested.id.id == 'com.android.application' ||
+				requested.id.id == 'com.android.library') {
+				useModule("com.android.tools.build:gradle:${requested.version}")
+			}
+		}
+	}
+}
+plugins {
+    id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
+}
+dependencyResolutionManagement {
+	repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+	repositories {
+		google()
+		mavenCentral()
+	}
+}
+rootProject.name = "Vita3K"
+include ':app'
